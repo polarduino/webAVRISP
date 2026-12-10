@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>WebUSB AVRISP mkII Programmer</title>
   <style>
+    * { box-sizing: border-box; }
     body {
       font-family: system-ui, -apple-system, sans-serif;
       max-width: 760px;
@@ -13,10 +14,10 @@
       background: #121212;
       color: #e0e0e0;
     }
-    h2 { margin-top: 0; color: #fff; }
+    h2 { margin-top: 0; color: #ffffff; }
     .card {
       background: #1e1e1e;
-      padding: 1.25rem 1.5rem;
+      padding: 1.5rem;
       border-radius: 8px;
       border: 1px solid #333;
       margin-bottom: 1rem;
@@ -29,13 +30,14 @@
     }
     button {
       background: #0078d4;
-      color: #fff;
+      color: white;
       border: none;
       padding: 10px 16px;
       border-radius: 5px;
       cursor: pointer;
       font-weight: 600;
       font-size: 14px;
+      transition: background 0.15s;
     }
     button:disabled {
       background: #3a3a3a;
@@ -60,36 +62,15 @@
       border-radius: 5px;
       font-size: 14px;
     }
+    input[type="file"] {
+      width: 100%;
+      margin: 10px 0 14px 0;
+    }
     label {
       display: block;
-      margin-bottom: 6px;
       font-size: 14px;
       color: #bbb;
-    }
-    #zadigHelp {
-      display: none;
-      background: #2b1d0e;
-      border: 1px solid #f59e0b;
-      padding: 1.25rem;
-      border-radius: 8px;
-      margin-bottom: 1rem;
-    }
-    #zadigHelp strong { color: #fbbf24; font-size: 15px; }
-    #zadigHelp ol { margin: 8px 0 0 1.2rem; font-size: 14px; line-height: 1.6; }
-    #zadigHelp a { color: #38bdf8; }
-    #zadigHelp code { background: #1a1209; padding: 2px 5px; border-radius: 4px; color: #fcd34d; }
-    #log {
-      background: #0a0a0a;
-      color: #00ff66;
-      font-family: 'Consolas', 'Courier New', monospace;
-      padding: 1rem;
-      height: 280px;
-      overflow-y: auto;
-      border-radius: 6px;
-      border: 1px solid #333;
-      font-size: 13px;
-      line-height: 1.45;
-      white-space: pre-wrap;
+      margin-bottom: 6px;
     }
     .status-badge {
       display: inline-block;
@@ -102,64 +83,106 @@
       margin-left: auto;
     }
     .status-badge.connected {
-      background: #064e3b;
-      color: #34d399;
+      background: #133921;
+      color: #4ade80;
+      border: 1px solid #22c55e;
+    }
+    #zadigHelp {
+      display: none;
+      background: #2b1d0e;
+      border: 1px solid #f59e0b;
+      padding: 1.2rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+    }
+    #zadigHelp strong { color: #fbbf24; font-size: 15px; }
+    #zadigHelp p { margin: 8px 0; font-size: 14px; line-height: 1.4; }
+    #zadigHelp ol { margin: 8px 0 4px 1.2rem; font-size: 14px; line-height: 1.6; padding-left: 0.5rem; }
+    #zadigHelp a { color: #38bdf8; text-decoration: none; font-weight: bold; }
+    #zadigHelp a:hover { text-decoration: underline; }
+    #zadigHelp code { background: #1a1209; padding: 2px 5px; border-radius: 4px; color: #fde68a; }
+    #log {
+      background: #0a0a0a;
+      color: #00ff66;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      padding: 1rem;
+      height: 260px;
+      overflow-y: auto;
+      border-radius: 6px;
+      border: 1px solid #2a2a2a;
+      font-size: 13px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+    }
+    .progress-wrap {
+      width: 100%;
+      height: 8px;
+      background: #2a2a2a;
+      border-radius: 4px;
+      overflow: hidden;
+      margin-top: 12px;
+      display: none;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: #0078d4;
+      transition: width 0.1s;
     }
   </style>
 </head>
 <body>
 
   <div class="row" style="margin-bottom: 1rem;">
-    <h2 style="margin:0;">Programator AVRISP mkII (WebUSB)</h2>
-    <span id="statusBadge" class="status-badge">Rozłączono</span>
+    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB)</h2>
+    <span id="statusBadge" class="status-badge">Rozłączony</span>
   </div>
 
   <!-- Baner pomocy dla sterownika Zadig / WinUSB -->
   <div id="zadigHelp">
     <strong>⚠️ Wymagany sterownik WinUSB (Windows)</strong>
-    <p id="zadigReason" style="margin:8px 0; font-size:14px; color:#fde68a;"></p>
+    <p id="zadigReason"></p>
     <ol>
       <li>Pobierz darmowe narzędzie <a href="https://zadig.akeo.ie/" target="_blank" rel="noopener">Zadig (zadig.akeo.ie)</a> (nie wymaga instalacji).</li>
-      <li>Podłącz AVRISP mkII do USB i w Zadig wybierz: <b>Options → List All Devices</b>.</li>
-      <li>Z rozwijanej listy wybierz <b>AVRISP mkII</b> (ID: <code>03EB</code> <code>2104</code>).</li>
-      <li>Jako sterownik docelowy (po prawej stronie strzałki) ustaw <b>WinUSB</b> i kliknij <b>Replace Driver</b>.</li>
-      <li>Po zakończeniu instalacji kliknij ponownie „Połącz z AVRISP mkII”.</li>
+      <li>Uruchom Zadig i wybierz z górnego menu: <b>Options → List All Devices</b>.</li>
+      <li>Z rozwijanej listy wybierz <b>AVRISP mkII</b> (ID USB: <code>03EB 2104</code>).</li>
+      <li>Jako docelowy sterownik (po prawej stronie strzałki) ustaw <b>WinUSB</b> i kliknij <b>Replace Driver</b>.</li>
+      <li>Po zakończeniu odśwież tę stronę i kliknij przycisk <b>Połącz z AVRISP mkII</b>.</li>
     </ol>
   </div>
 
-  <!-- Krok 1: Połączenie -->
+  <!-- Krok 1: Połączenie i MCU -->
   <div class="card">
-    <label>1. Połączenie z programatorem i mikrokontrolerem:</label>
     <div class="row">
-      <button id="btnConnect">Połącz z AVRISP mkII</button>
-      <select id="mcuSelect">
-        <option value="128" data-sig="1E 95 0F">ATmega328P (strona 128 B)</option>
-        <option value="128" data-sig="1E 94 06">ATmega168P (strona 128 B)</option>
-        <option value="64"  data-sig="1E 93 07">ATmega8 / ATmega8A (strona 64 B)</option>
-        <option value="128" data-sig="1E 95 02">ATmega32 / ATmega32A (strona 128 B)</option>
-        <option value="128" data-sig="1E 94 03">ATmega16 / ATmega16A (strona 128 B)</option>
-        <option value="256" data-sig="1E 98 01">ATmega2560 (strona 256 B)</option>
-        <option value="64"  data-sig="1E 93 0B">ATtiny85 (strona 64 B)</option>
+      <button id="btnConnect">1. Połącz z AVRISP mkII</button>
+      <button id="btnSig" class="secondary" disabled>Odczytaj sygnaturę MCU</button>
+      <select id="mcuSelect" title="Wybierz mikrokontroler">
+        <option value="128" data-sig="1E 95 0F">ATmega328P (Page: 128B)</option>
+        <option value="64" data-sig="1E 93 07">ATmega8 / ATmega8A (Page: 64B)</option>
+        <option value="128" data-sig="1E 95 02">ATmega32 / ATmega32A (Page: 128B)</option>
+        <option value="128" data-sig="1E 94 06">ATmega168P (Page: 128B)</option>
+        <option value="64" data-sig="1E 93 0B">ATtiny85 (Page: 64B)</option>
       </select>
-      <button id="btnSig" class="secondary" disabled>Odczytaj sygnaturę</button>
     </div>
   </div>
 
-  <!-- Krok 2: Wgrywanie wsadu -->
+  <!-- Krok 2: Wsad HEX i programowanie -->
   <div class="card">
-    <label for="hexFile">2. Wybierz plik wsadu (.hex) i zaprogramuj Flash:</label>
+    <label for="hexFile">2. Wybierz plik wsadu (<code>.hex</code>):</label>
+    <input type="file" id="hexFile" accept=".hex" disabled>
     <div class="row">
-      <input type="file" id="hexFile" accept=".hex" disabled>
-      <button id="btnFlash" disabled>Wgraj Flash (Erase + Write + Verify)</button>
-      <button id="btnClearLog" class="secondary" style="margin-left:auto;">Wyczyść log</button>
+      <button id="btnFlash" disabled>3. Wgraj Flash (Erase + Write + Verify)</button>
+    </div>
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-bar" id="progressBar"></div>
     </div>
   </div>
 
   <!-- Konsola logów -->
-  <div id="log"></div>
+  <div id="log">Gotowy. Kliknij „1. Połącz z AVRISP mkII”...\n</div>
 
 <script>
-// Parametry USB AVRISP mkII
+// Identyfikatory USB dla AVRISP mkII
 const AVRISP_VID = 0x03eb;
 const AVRISP_PID = 0x2104;
 const EP_IN = 2;  // Endpoint 0x82
@@ -177,35 +200,35 @@ const CMD_READ_FLASH_ISP     = 0x14;
 const CMD_READ_SIGNATURE_ISP = 0x1B;
 const PARAM_SCK_DURATION     = 0x98;
 
-// Znane sygnatury AVR
+// Znane sygnatury układów AVR
 const KNOWN_SIGNATURES = {
   '1E 95 0F': 'ATmega328P',
   '1E 95 14': 'ATmega328',
-  '1E 94 06': 'ATmega168P',
   '1E 93 07': 'ATmega8 / ATmega8A',
   '1E 95 02': 'ATmega32 / ATmega32A',
-  '1E 94 03': 'ATmega16 / ATmega16A',
-  '1E 98 01': 'ATmega2560',
+  '1E 94 06': 'ATmega168P',
+  '1E 94 0B': 'ATmega168PA',
   '1E 93 0B': 'ATtiny85',
-  '1E 92 06': 'ATtiny45'
+  '1E 92 06': 'ATtiny45',
+  '1E 91 0A': 'ATtiny2313'
 };
 
 let device = null;
 let rawHexText = null;
-let rawHexName = '';
-
-const logEl       = document.getElementById('log');
-const btnConnect  = document.getElementById('btnConnect');
-const btnSig      = document.getElementById('btnSig');
-const mcuSelect   = document.getElementById('mcuSelect');
-const hexInput    = document.getElementById('hexFile');
-const btnFlash    = document.getElementById('btnFlash');
-const btnClearLog = document.getElementById('btnClearLog');
-const zadigHelp   = document.getElementById('zadigHelp');
-const zadigReason = document.getElementById('zadigReason');
-const statusBadge = document.getElementById('statusBadge');
-
 const isWindows = navigator.userAgent.includes('Windows');
+
+// Elementy UI
+const logEl = document.getElementById('log');
+const btnConnect = document.getElementById('btnConnect');
+const btnSig = document.getElementById('btnSig');
+const mcuSelect = document.getElementById('mcuSelect');
+const hexInput = document.getElementById('hexFile');
+const btnFlash = document.getElementById('btnFlash');
+const statusBadge = document.getElementById('statusBadge');
+const zadigHelp = document.getElementById('zadigHelp');
+const zadigReason = document.getElementById('zadigReason');
+const progressWrap = document.getElementById('progressWrap');
+const progressBar = document.getElementById('progressBar');
 
 function log(msg) {
   const time = new Date().toLocaleTimeString();
@@ -213,31 +236,39 @@ function log(msg) {
   logEl.scrollTop = logEl.scrollHeight;
 }
 
-function setConnectedState(connected, label = 'Rozłączono') {
-  statusBadge.textContent = label;
-  statusBadge.classList.toggle('connected', connected);
-  btnSig.disabled = !connected;
-  hexInput.disabled = !connected;
-  btnFlash.disabled = !(connected && rawHexText);
+function setProgress(percent) {
+  progressWrap.style.display = 'block';
+  progressBar.style.width = `${Math.min(100, Math.max(0, percent))}%`;
 }
 
-btnClearLog.addEventListener('click', () => {
-  logEl.textContent = '';
-});
+function setConnectedState(connected) {
+  if (connected) {
+    statusBadge.textContent = 'Połączono';
+    statusBadge.classList.add('connected');
+    btnSig.disabled = false;
+    hexInput.disabled = false;
+    if (rawHexText) btnFlash.disabled = false;
+  } else {
+    statusBadge.textContent = 'Rozłączony';
+    statusBadge.classList.remove('connected');
+    btnSig.disabled = true;
+    hexInput.disabled = true;
+    btnFlash.disabled = true;
+  }
+}
 
 // Wysyłanie i odbieranie pakietów STK500v2 przez USB Bulk
 async function sendCommand(cmdBytes) {
+  if (!device || !device.opened) throw new Error('Urządzenie nie jest połączone.');
   const payload = new Uint8Array(cmdBytes);
   await device.transferOut(EP_OUT, payload);
   const res = await device.transferIn(EP_IN, 512);
-  if (res.status !== 'ok') {
-    throw new Error(`Błąd transferu USB IN (status: ${res.status})`);
-  }
+  if (res.status !== 'ok') throw new Error(`Błąd transferu USB IN (${res.status})`);
   return new Uint8Array(res.data.buffer);
 }
 
-// Inicjalizacja wybranego obiektu USBDevice
-async function openAndInitDevice(usbDevice) {
+// Inicjalizacja otwartego urządzenia USB
+async function initProgrammer(usbDevice) {
   device = usbDevice;
   await device.open();
   if (device.configuration === null) {
@@ -248,61 +279,21 @@ async function openAndInitDevice(usbDevice) {
   const resp = await sendCommand([CMD_SIGN_ON]);
   if (resp[0] === CMD_SIGN_ON && resp[1] === 0x00) {
     const name = new TextDecoder().decode(resp.slice(3, 3 + resp[2]));
-    // Bezpieczna częstotliwość zegara ISP (~125 kHz)
+    log(`Połączono pomyślnie! Programator: ${name}`);
+    // Bezpieczna częstotliwość zegara ISP (~125 kHz) dla układów z fabrycznym 1 MHz
     await sendCommand([CMD_SET_PARAMETER, PARAM_SCK_DURATION, 0x06]);
-    setConnectedState(true, `Połączono (${name})`);
-    log(`Połączono pomyślnie z ${name}. Zegar ISP ustawiony na ~125 kHz.`);
+    setConnectedState(true);
+    zadigHelp.style.display = 'none';
   } else {
-    throw new Error('Programator zwrócił nieprawidłową odpowiedź SIGN_ON');
+    throw new Error('Nieprawidłowa odpowiedź na komendę SIGN_ON.');
   }
 }
 
-// Obsługa błędów połączenia i detekcja braku WinUSB / Zadig
-function handleConnectError(err) {
-  setConnectedState(false, 'Błąd połączenia');
-  log(`Błąd połączenia (${err.name}): ${err.message}`);
-
-  if (isWindows) {
-    if (err.name === 'NotFoundError') {
-      zadigReason.textContent =
-        'Nie wybrano urządzenia. Jeśli AVRISP mkII jest podłączony do USB, ale nie pojawił się na liście w oknie Chrome/Edge, system używa prawdopodobnie domyślnego sterownika Microchip/Jungo zamiast WinUSB.';
-      zadigHelp.style.display = 'block';
-    } else if (
-      err.name === 'SecurityError' ||
-      err.name === 'NetworkError' ||
-      err.name === 'InvalidStateError'
-    ) {
-      zadigReason.textContent =
-        'Przeglądarka widzi programator, ale system Windows zablokował dostęp do interfejsu USB (niekompatybilny sterownik lub port zajęty przez Microchip Studio / MPLAB X).';
-      zadigHelp.style.display = 'block';
-    }
-  }
-}
-
-// Kliknięcie przycisku "Połącz"
-btnConnect.addEventListener('click', async () => {
-  zadigHelp.style.display = 'none';
-
-  if (!('usb' in navigator)) {
-    log('BŁĄD: Twoja przeglądarka nie obsługuje WebUSB. Użyj Chrome, Edge lub Opera.');
-    return;
-  }
-
-  try {
-    const selectedDevice = await navigator.usb.requestDevice({
-      filters: [{ vendorId: AVRISP_VID, productId: AVRISP_PID }]
-    });
-    await openAndInitDevice(selectedDevice);
-  } catch (err) {
-    handleConnectError(err);
-  }
-});
-
-// Automatyczne łączenie przy starcie strony (jeśli użytkownik wcześniej nadał uprawnienia i ma WinUSB)
+// Automatyczne wykrywanie wcześniej autoryzowanego programatora przy starcie
 window.addEventListener('DOMContentLoaded', async () => {
-  log('Gotowy. Kliknij „Połącz z AVRISP mkII”.');
   if (!('usb' in navigator)) {
-    log('Uwaga: Przeglądarka nie wspiera WebUSB (wymagany Chrome, Edge lub Opera).');
+    log('UWAGA: Twoja przeglądarka nie obsługuje WebUSB. Użyj Chrome, Edge lub Opera.');
+    btnConnect.disabled = true;
     return;
   }
 
@@ -310,23 +301,54 @@ window.addEventListener('DOMContentLoaded', async () => {
     const devices = await navigator.usb.getDevices();
     const avrisp = devices.find(d => d.vendorId === AVRISP_VID && d.productId === AVRISP_PID);
     if (avrisp) {
-      log('Wykryto zapamiętany programator AVRISP mkII. Próba automatycznego połączenia...');
-      await openAndInitDevice(avrisp);
+      log('Wykryto zapamiętany programator AVRISP mkII. Łączenie...');
+      await initProgrammer(avrisp);
     }
   } catch (err) {
-    handleConnectError(err);
+    log(`Auto-łączenie nie powiodło się: ${err.message}`);
   }
-
-  navigator.usb.addEventListener('disconnect', (e) => {
-    if (device && e.device === device) {
-      device = null;
-      setConnectedState(false, 'Odłączono');
-      log('Programator AVRISP mkII został odłączony od portu USB.');
-    }
-  });
 });
 
-// Tryb programowania ISP
+// Obsługa odłączenia kabla USB w trakcie pracy
+if ('usb' in navigator) {
+  navigator.usb.addEventListener('disconnect', (event) => {
+    if (device && event.device === device) {
+      log('Programator AVRISP mkII został odłączony.');
+      device = null;
+      setConnectedState(false);
+    }
+  });
+}
+
+// Ręczne kliknięcie "Połącz"
+btnConnect.addEventListener('click', async () => {
+  zadigHelp.style.display = 'none';
+
+  try {
+    const selectedDevice = await navigator.usb.requestDevice({
+      filters: [{ vendorId: AVRISP_VID, productId: AVRISP_PID }]
+    });
+    await initProgrammer(selectedDevice);
+  } catch (err) {
+    log(`Błąd połączenia (${err.name}): ${err.message}`);
+    setConnectedState(false);
+
+    // Diagnostyka braku sterownika WinUSB w systemie Windows
+    if (isWindows) {
+      if (err.name === 'NotFoundError') {
+        zadigReason.textContent =
+          'Nie wybrano urządzenia. Jeśli podłączyłeś AVRISP mkII do USB, ale nie pojawił się on na liście wyboru w przeglądarce, system Windows używa prawdopodobnie domyślnego sterownika Microchip/Jungo zamiast WinUSB.';
+        zadigHelp.style.display = 'block';
+      } else if (['SecurityError', 'NetworkError', 'InvalidStateError'].includes(err.name)) {
+        zadigReason.textContent =
+          'Przeglądarka wykryła programator, ale system zablokował dostęp do interfejsu USB (niekompatybilny sterownik lub port zajęty np. przez Microchip Studio).';
+        zadigHelp.style.display = 'block';
+      }
+    }
+  }
+});
+
+// Wejście / wyjście z trybu programowania ISP
 async function enterProgMode() {
   const cmd = [
     CMD_ENTER_PROGMODE_ISP,
@@ -337,7 +359,7 @@ async function enterProgMode() {
     0,    // byteDelay
     0x53, // pollValue
     3,    // pollIndex
-    0xAC, 0x53, 0x00, 0x00
+    0xAC, 0x53, 0x00, 0x00 // SPI Programming Enable
   ];
   const resp = await sendCommand(cmd);
   if (resp[1] !== 0x00) {
@@ -362,13 +384,13 @@ btnSig.addEventListener('click', async () => {
 
     const hexSig = sig.join(' ');
     const mcuName = KNOWN_SIGNATURES[hexSig] || 'Nieznany układ AVR';
-    log(`Sygnatura MCU: 0x${hexSig} → ${mcuName}`);
+    log(`Sygnatura układu: 0x${hexSig} -> ${mcuName}`);
 
-    // Automatyczne dopasowanie wybranego MCU na liście, jeśli rozpoznano
+    // Automatyczne dopasowanie rozmiaru strony, jeśli układ jest na liście
     for (const opt of mcuSelect.options) {
       if (opt.dataset.sig === hexSig) {
         mcuSelect.value = opt.value;
-        opt.selected = true;
+        log(`Automatycznie wybrano profil: ${opt.text}`);
         break;
       }
     }
@@ -378,39 +400,35 @@ btnSig.addEventListener('click', async () => {
   }
 });
 
-// Parser Intel HEX (z obsługą Extended Segment / Linear Address)
+// Parser plików Intel HEX
 function parseIntelHex(text, pageSize) {
   const lines = text.split(/\r?\n/);
   const memory = new Map();
-  let upperAddr = 0;
   let maxAddr = 0;
+  let extAddr = 0;
 
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed.startsWith(':')) continue;
 
-    const byteCount  = parseInt(trimmed.substr(1, 2), 16);
-    const addr       = parseInt(trimmed.substr(3, 4), 16);
+    const byteCount = parseInt(trimmed.substr(1, 2), 16);
+    const addr = parseInt(trimmed.substr(3, 4), 16);
     const recordType = parseInt(trimmed.substr(7, 2), 16);
 
-    if (recordType === 0x00) { // Dane
+    if (recordType === 0x00) { // Data
       for (let i = 0; i < byteCount; i++) {
-        const fullAddr = upperAddr + addr + i;
         const b = parseInt(trimmed.substr(9 + i * 2, 2), 16);
+        const fullAddr = extAddr + addr + i;
         memory.set(fullAddr, b);
         if (fullAddr > maxAddr) maxAddr = fullAddr;
       }
-    } else if (recordType === 0x01) { // Koniec pliku (EOF)
-      break;
     } else if (recordType === 0x02) { // Extended Segment Address
-      upperAddr = parseInt(trimmed.substr(9, 4), 16) << 4;
+      extAddr = parseInt(trimmed.substr(9, 4), 16) << 4;
     } else if (recordType === 0x04) { // Extended Linear Address
-      upperAddr = parseInt(trimmed.substr(9, 4), 16) << 16;
+      extAddr = parseInt(trimmed.substr(9, 4), 16) << 16;
+    } else if (recordType === 0x01) { // EOF
+      break;
     }
-  }
-
-  if (memory.size === 0) {
-    throw new Error('Plik HEX nie zawiera żadnych danych do zapisu.');
   }
 
   const totalBytes = Math.ceil((maxAddr + 1) / pageSize) * pageSize;
@@ -418,31 +436,34 @@ function parseIntelHex(text, pageSize) {
   for (const [addr, val] of memory.entries()) {
     buffer[addr] = val;
   }
-  return { buffer, dataBytes: memory.size };
+  return buffer;
 }
 
 hexInput.addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   rawHexText = await file.text();
-  rawHexName = file.name;
-  log(`Wybrano plik "${rawHexName}" (${file.size} B).`);
-  if (device) btnFlash.disabled = false;
+  const pageSize = parseInt(mcuSelect.value, 10);
+  const previewBuf = parseIntelHex(rawHexText, pageSize);
+  log(`Wczytano plik "${file.name}" (${previewBuf.length} bajtów, ${previewBuf.length / pageSize} stron).`);
+  if (device && device.opened) {
+    btnFlash.disabled = false;
+  }
 });
 
-// Kasowanie, zapis i weryfikacja Flash
+// Kasowanie, zapis i weryfikacja pamięci Flash
 btnFlash.addEventListener('click', async () => {
-  if (!rawHexText || !device) return;
-  btnFlash.disabled = true;
-  btnSig.disabled = true;
+  if (!rawHexText) return;
 
   const pageSize = parseInt(mcuSelect.value, 10);
+  const firmware = parseIntelHex(rawHexText, pageSize);
+  const totalPages = firmware.length / pageSize;
+
+  btnFlash.disabled = true;
+  btnSig.disabled = true;
+  setProgress(0);
 
   try {
-    const { buffer: firmware, dataBytes } = parseIntelHex(rawHexText, pageSize);
-    const totalPages = firmware.length / pageSize;
-    log(`Przygotowano ${dataBytes} B danych (${totalPages} stron po ${pageSize} B).`);
-
     log('Wchodzenie w tryb programowania ISP...');
     await enterProgMode();
 
@@ -450,7 +471,7 @@ btnFlash.addEventListener('click', async () => {
     const eraseResp = await sendCommand([CMD_CHIP_ERASE_ISP, 20, 0, 0xAC, 0x80, 0x00, 0x00]);
     if (eraseResp[1] !== 0x00) throw new Error('Błąd kasowania pamięci Flash.');
 
-    log('Zapisywanie pamięci Flash...');
+    log(`Zapisywanie ${totalPages} stron pamięci Flash (rozmiar strony: ${pageSize} B)...`);
     for (let page = 0; page < totalPages; page++) {
       const byteAddr = page * pageSize;
       const wordAddr = byteAddr >> 1;
@@ -467,7 +488,7 @@ btnFlash.addEventListener('click', async () => {
       const progCmd = [
         CMD_PROGRAM_FLASH_ISP,
         (pageSize >> 8) & 0xFF, pageSize & 0xFF,
-        0xC1, // mode: page mode + write page
+        0xC1, // page mode + write page
         10,   // delay
         0x40, // Load Program Memory Page
         0x4C, // Write Program Memory Page
@@ -477,9 +498,8 @@ btnFlash.addEventListener('click', async () => {
       ];
 
       const writeResp = await sendCommand(progCmd);
-      if (writeResp[1] !== 0x00) {
-        throw new Error(`Błąd zapisu na stronie ${page} (adres 0x${byteAddr.toString(16)}).`);
-      }
+      if (writeResp[1] !== 0x00) throw new Error(`Błąd zapisu strony nr ${page}`);
+      setProgress(((page + 1) / totalPages) * 50);
     }
 
     log('Weryfikacja zapisanych danych...');
@@ -501,22 +521,18 @@ btnFlash.addEventListener('click', async () => {
         0x20
       ]);
 
-      if (readResp[1] !== 0x00) {
-        throw new Error(`Błąd odczytu podczas weryfikacji na stronie ${page}.`);
-      }
-
+      if (readResp[1] !== 0x00) throw new Error(`Błąd odczytu strony nr ${page}`);
       const readData = readResp.slice(2, 2 + pageSize);
+
       for (let i = 0; i < pageSize; i++) {
         if (readData[i] !== firmware[byteAddr + i]) {
-          throw new Error(
-            `Błąd weryfikacji pod adresem 0x${(byteAddr + i).toString(16)}: ` +
-            `oczekiwano 0x${firmware[byteAddr + i].toString(16)}, odczytano 0x${readData[i].toString(16)}`
-          );
+          throw new Error(`Błąd weryfikacji pod adresem 0x${(byteAddr + i).toString(16).toUpperCase()} (oczekiwano 0x${firmware[byteAddr + i].toString(16)}, odczytano 0x${readData[i].toString(16)})`);
         }
       }
+      setProgress(50 + ((page + 1) / totalPages) * 50);
     }
 
-    log('SUKCES! Programowanie i weryfikacja zakończone bez błędów.');
+    log('SUKCES! Programowanie i weryfikacja zakończone pomyślnie.');
   } catch (err) {
     log(`BŁĄD: ${err.message}`);
   } finally {
