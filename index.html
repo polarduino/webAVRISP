@@ -158,10 +158,11 @@
       <button id="btnSig" class="secondary" disabled>Odczytaj sygnaturę MCU</button>
       <select id="mcuSelect" title="Wybierz mikrokontroler">
         <option value="128" data-sig="1E 95 0F">ATmega328P (Page: 128B)</option>
-        <option value="64" data-sig="1E 93 07">ATmega8 / ATmega8A (Page: 64B)</option>
-        <option value="128" data-sig="1E 95 02">ATmega32 / ATmega32A (Page: 128B)</option>
         <option value="128" data-sig="1E 94 06">ATmega168P (Page: 128B)</option>
-        <option value="64" data-sig="1E 93 0B">ATtiny85 (Page: 64B)</option>
+        <option value="64"  data-sig="1E 93 07">ATmega8 / ATmega8A (Page: 64B)</option>
+        <option value="128" data-sig="1E 95 02">ATmega32 / ATmega32A (Page: 128B)</option>
+        <option value="128" data-sig="1E 94 03">ATmega16 / ATmega16A (Page: 128B)</option>
+        <option value="64"  data-sig="1E 93 0B">ATtiny85 (Page: 64B)</option>
       </select>
     </div>
   </div>
@@ -172,6 +173,7 @@
     <input type="file" id="hexFile" accept=".hex" disabled>
     <div class="row">
       <button id="btnFlash" disabled>3. Wgraj Flash (Erase + Write + Verify)</button>
+      <button id="btnClearLog" class="secondary" style="margin-left: auto;">Wyczyść log</button>
     </div>
     <div class="progress-wrap" id="progressWrap">
       <div class="progress-bar" id="progressBar"></div>
@@ -206,6 +208,7 @@ const KNOWN_SIGNATURES = {
   '1E 95 14': 'ATmega328',
   '1E 93 07': 'ATmega8 / ATmega8A',
   '1E 95 02': 'ATmega32 / ATmega32A',
+  '1E 94 03': 'ATmega16 / ATmega16A',
   '1E 94 06': 'ATmega168P',
   '1E 94 0B': 'ATmega168PA',
   '1E 93 0B': 'ATtiny85',
@@ -224,6 +227,7 @@ const btnSig = document.getElementById('btnSig');
 const mcuSelect = document.getElementById('mcuSelect');
 const hexInput = document.getElementById('hexFile');
 const btnFlash = document.getElementById('btnFlash');
+const btnClearLog = document.getElementById('btnClearLog');
 const statusBadge = document.getElementById('statusBadge');
 const zadigHelp = document.getElementById('zadigHelp');
 const zadigReason = document.getElementById('zadigReason');
@@ -235,6 +239,10 @@ function log(msg) {
   logEl.textContent += `[${time}] ${msg}\n`;
   logEl.scrollTop = logEl.scrollHeight;
 }
+
+btnClearLog.addEventListener('click', () => {
+  logEl.textContent = '';
+});
 
 function setProgress(percent) {
   progressWrap.style.display = 'block';
@@ -390,6 +398,7 @@ btnSig.addEventListener('click', async () => {
     for (const opt of mcuSelect.options) {
       if (opt.dataset.sig === hexSig) {
         mcuSelect.value = opt.value;
+        opt.selected = true;
         log(`Automatycznie wybrano profil: ${opt.text}`);
         break;
       }
@@ -400,7 +409,7 @@ btnSig.addEventListener('click', async () => {
   }
 });
 
-// Parser plików Intel HEX
+// Parser plików Intel HEX z walidacją pustego wsadu
 function parseIntelHex(text, pageSize) {
   const lines = text.split(/\r?\n/);
   const memory = new Map();
@@ -431,23 +440,36 @@ function parseIntelHex(text, pageSize) {
     }
   }
 
+  if (memory.size === 0) {
+    throw new Error('Plik HEX jest pusty lub nie zawiera poprawnych rekordów danych.');
+  }
+
   const totalBytes = Math.ceil((maxAddr + 1) / pageSize) * pageSize;
   const buffer = new Uint8Array(totalBytes).fill(0xFF);
   for (const [addr, val] of memory.entries()) {
     buffer[addr] = val;
   }
-  return buffer;
+  return { buffer, dataBytes: memory.size };
 }
 
 hexInput.addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file) return;
-  rawHexText = await file.text();
-  const pageSize = parseInt(mcuSelect.value, 10);
-  const previewBuf = parseIntelHex(rawHexText, pageSize);
-  log(`Wczytano plik "${file.name}" (${previewBuf.length} bajtów, ${previewBuf.length / pageSize} stron).`);
-  if (device && device.opened) {
-    btnFlash.disabled = false;
+
+  try {
+    const text = await file.text();
+    const pageSize = parseInt(mcuSelect.value, 10);
+    const { buffer, dataBytes } = parseIntelHex(text, pageSize);
+
+    rawHexText = text;
+    log(`Wczytano plik "${file.name}" (${dataBytes} B danych, ${buffer.length / pageSize} stron po ${pageSize} B).`);
+    if (device && device.opened) {
+      btnFlash.disabled = false;
+    }
+  } catch (err) {
+    rawHexText = null;
+    btnFlash.disabled = true;
+    log(`BŁĄD PLIKU: ${err.message}`);
   }
 });
 
@@ -455,15 +477,15 @@ hexInput.addEventListener('change', async (e) => {
 btnFlash.addEventListener('click', async () => {
   if (!rawHexText) return;
 
-  const pageSize = parseInt(mcuSelect.value, 10);
-  const firmware = parseIntelHex(rawHexText, pageSize);
-  const totalPages = firmware.length / pageSize;
-
   btnFlash.disabled = true;
   btnSig.disabled = true;
   setProgress(0);
 
   try {
+    const pageSize = parseInt(mcuSelect.value, 10);
+    const { buffer: firmware } = parseIntelHex(rawHexText, pageSize);
+    const totalPages = firmware.length / pageSize;
+
     log('Wchodzenie w tryb programowania ISP...');
     await enterProgMode();
 
@@ -537,8 +559,8 @@ btnFlash.addEventListener('click', async () => {
     log(`BŁĄD: ${err.message}`);
   } finally {
     await leaveProgMode().catch(() => {});
-    btnFlash.disabled = false;
-    btnSig.disabled = false;
+    if (rawHexText && device && device.opened) btnFlash.disabled = false;
+    if (device && device.opened) btnSig.disabled = false;
   }
 });
 </script>
