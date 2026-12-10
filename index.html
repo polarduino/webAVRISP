@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>WebUSB AVRISP mkII Programmer</title>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>WebUSB AVRISP mkII Programmer v0.0.2</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -15,6 +18,16 @@
       color: #e0e0e0;
     }
     h2 { margin-top: 0; color: #ffffff; }
+    .version-tag {
+      font-size: 13px;
+      font-weight: 600;
+      background: #252526;
+      color: #38bdf8;
+      border: 1px solid #334155;
+      padding: 3px 8px;
+      border-radius: 5px;
+      vertical-align: middle;
+    }
     .card {
       background: #1e1e1e;
       padding: 1.5rem;
@@ -134,7 +147,7 @@
 <body>
 
   <div class="row" style="margin-bottom: 1rem;">
-    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB)</h2>
+    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.2</span></h2>
     <span id="statusBadge" class="status-badge">Rozłączony</span>
   </div>
 
@@ -157,22 +170,32 @@
       <button id="btnConnect">1. Połącz z AVRISP mkII</button>
       <button id="btnSig" class="secondary" disabled>Odczytaj sygnaturę MCU</button>
       <select id="mcuSelect" title="Wybierz mikrokontroler">
-        <option value="128" data-sig="1E 95 0F">ATmega328P (Page: 128B)</option>
-        <option value="128" data-sig="1E 94 06">ATmega168P (Page: 128B)</option>
-        <option value="64"  data-sig="1E 93 07">ATmega8 / ATmega8A (Page: 64B)</option>
-        <option value="128" data-sig="1E 95 02">ATmega32 / ATmega32A (Page: 128B)</option>
-        <option value="128" data-sig="1E 94 03">ATmega16 / ATmega16A (Page: 128B)</option>
-        <option value="64"  data-sig="1E 93 0B">ATtiny85 (Page: 64B)</option>
+        <option value="128" data-sig="1E 95 0F" data-eep-page="4" data-eep-size="1024">ATmega328P (Flash: 128B, EEP: 1KB)</option>
+        <option value="128" data-sig="1E 94 06" data-eep-page="4" data-eep-size="512">ATmega168P (Flash: 128B, EEP: 512B)</option>
+        <option value="64"  data-sig="1E 93 07" data-eep-page="4" data-eep-size="512">ATmega8 / ATmega8A (Flash: 64B, EEP: 512B)</option>
+        <option value="128" data-sig="1E 95 02" data-eep-page="4" data-eep-size="1024">ATmega32 / ATmega32A (Flash: 128B, EEP: 1KB)</option>
+        <option value="128" data-sig="1E 94 03" data-eep-page="4" data-eep-size="512">ATmega16 / ATmega16A (Flash: 128B, EEP: 512B)</option>
+        <option value="64"  data-sig="1E 93 0B" data-eep-page="8" data-eep-size="512">ATtiny85 (Flash: 64B, EEP: 512B)</option>
       </select>
     </div>
   </div>
 
-  <!-- Krok 2: Wsad HEX i programowanie -->
+  <!-- Krok 2: Pamięć Flash -->
   <div class="card">
-    <label for="hexFile">2. Wybierz plik wsadu (<code>.hex</code>):</label>
+    <label for="hexFile">2. Pamięć <b>Flash</b> — wybierz plik wsadu (<code>.hex</code>):</label>
     <input type="file" id="hexFile" accept=".hex" disabled>
     <div class="row">
       <button id="btnFlash" disabled>3. Wgraj Flash (Erase + Write + Verify)</button>
+    </div>
+  </div>
+
+  <!-- Krok 3: Pamięć EEPROM -->
+  <div class="card">
+    <label for="eepFile">4. Pamięć <b>EEPROM</b> — wybierz plik (<code>.eep</code> / <code>.hex</code>) lub odczytaj z układu:</label>
+    <input type="file" id="eepFile" accept=".eep,.hex" disabled>
+    <div class="row">
+      <button id="btnWriteEeprom" disabled>Wgraj EEPROM (Write + Verify)</button>
+      <button id="btnReadEeprom" class="secondary" disabled>Odczytaj EEPROM (.hex)</button>
       <button id="btnClearLog" class="secondary" style="margin-left: auto;">Wyczyść log</button>
     </div>
     <div class="progress-wrap" id="progressWrap">
@@ -181,9 +204,12 @@
   </div>
 
   <!-- Konsola logów -->
-  <div id="log">Gotowy. Kliknij „1. Połącz z AVRISP mkII”...\n</div>
+  <div id="log"></div>
 
 <script>
+// Wersja aplikacji (zmiana tej wartości wymusza automatyczne przeładowanie strony)
+const APP_VERSION = '0.0.2';
+
 // Identyfikatory USB dla AVRISP mkII
 const AVRISP_VID = 0x03eb;
 const AVRISP_PID = 0x2104;
@@ -191,16 +217,18 @@ const EP_IN = 2;  // Endpoint 0x82
 const EP_OUT = 2; // Endpoint 0x02
 
 // Komendy protokołu STK500v2
-const CMD_SIGN_ON            = 0x01;
-const CMD_SET_PARAMETER      = 0x02;
-const CMD_LOAD_ADDRESS       = 0x06;
-const CMD_ENTER_PROGMODE_ISP = 0x10;
-const CMD_LEAVE_PROGMODE_ISP = 0x11;
-const CMD_CHIP_ERASE_ISP     = 0x12;
-const CMD_PROGRAM_FLASH_ISP  = 0x13;
-const CMD_READ_FLASH_ISP     = 0x14;
-const CMD_READ_SIGNATURE_ISP = 0x1B;
-const PARAM_SCK_DURATION     = 0x98;
+const CMD_SIGN_ON             = 0x01;
+const CMD_SET_PARAMETER       = 0x02;
+const CMD_LOAD_ADDRESS        = 0x06;
+const CMD_ENTER_PROGMODE_ISP  = 0x10;
+const CMD_LEAVE_PROGMODE_ISP  = 0x11;
+const CMD_CHIP_ERASE_ISP      = 0x12;
+const CMD_PROGRAM_FLASH_ISP   = 0x13;
+const CMD_READ_FLASH_ISP      = 0x14;
+const CMD_PROGRAM_EEPROM_ISP  = 0x15;
+const CMD_READ_EEPROM_ISP     = 0x16;
+const CMD_READ_SIGNATURE_ISP  = 0x1B;
+const PARAM_SCK_DURATION      = 0x98;
 
 // Znane sygnatury układów AVR
 const KNOWN_SIGNATURES = {
@@ -218,6 +246,7 @@ const KNOWN_SIGNATURES = {
 
 let device = null;
 let rawHexText = null;
+let rawEepText = null;
 const isWindows = navigator.userAgent.includes('Windows');
 
 // Elementy UI
@@ -227,6 +256,9 @@ const btnSig = document.getElementById('btnSig');
 const mcuSelect = document.getElementById('mcuSelect');
 const hexInput = document.getElementById('hexFile');
 const btnFlash = document.getElementById('btnFlash');
+const eepInput = document.getElementById('eepFile');
+const btnWriteEeprom = document.getElementById('btnWriteEeprom');
+const btnReadEeprom = document.getElementById('btnReadEeprom');
 const btnClearLog = document.getElementById('btnClearLog');
 const statusBadge = document.getElementById('statusBadge');
 const zadigHelp = document.getElementById('zadigHelp');
@@ -238,6 +270,47 @@ function log(msg) {
   const time = new Date().toLocaleTimeString();
   logEl.textContent += `[${time}] ${msg}\n`;
   logEl.scrollTop = logEl.scrollHeight;
+}
+
+// Mechanizm kontroli wersji i automatycznego przeładowania po aktualizacji pliku
+function initVersionManager() {
+  document.getElementById('appVersionBadge').textContent = `v${APP_VERSION}`;
+  const storedVersion = localStorage.getItem('avrisp_webusb_version');
+
+  if (storedVersion && storedVersion !== APP_VERSION) {
+    localStorage.setItem('avrisp_webusb_version', APP_VERSION);
+    const url = new URL(window.location.href);
+    url.searchParams.set('v', APP_VERSION);
+    window.location.replace(url.toString());
+    return false;
+  }
+
+  localStorage.setItem('avrisp_webusb_version', APP_VERSION);
+
+  // Sprawdzanie w tle co 30s czy na serwerze pojawiła się nowsza wersja pliku
+  if (window.location.protocol.startsWith('http')) {
+    setInterval(async () => {
+      try {
+        const res = await fetch(window.location.pathname + '?_=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) return;
+        const html = await res.text();
+        const match = html.match(/const\s+APP_VERSION\s*=\s*['"]([^'"]+)['"]/);
+        if (match && match[1] && match[1] !== APP_VERSION) {
+          log(`Wykryto nową wersję aplikacji (v${match[1]}). Przeładowywanie...`);
+          localStorage.setItem('avrisp_webusb_version', match[1]);
+          setTimeout(() => {
+            const url = new URL(window.location.href);
+            url.searchParams.set('v', match[1]);
+            window.location.replace(url.toString());
+          }, 800);
+        }
+      } catch (_) {
+        // Ignoruj błędy sieci przy sprawdzaniu aktualizacji w tle
+      }
+    }, 30000);
+  }
+
+  return true;
 }
 
 btnClearLog.addEventListener('click', () => {
@@ -255,14 +328,28 @@ function setConnectedState(connected) {
     statusBadge.classList.add('connected');
     btnSig.disabled = false;
     hexInput.disabled = false;
+    eepInput.disabled = false;
+    btnReadEeprom.disabled = false;
     if (rawHexText) btnFlash.disabled = false;
+    if (rawEepText) btnWriteEeprom.disabled = false;
   } else {
     statusBadge.textContent = 'Rozłączony';
     statusBadge.classList.remove('connected');
     btnSig.disabled = true;
     hexInput.disabled = true;
     btnFlash.disabled = true;
+    eepInput.disabled = true;
+    btnWriteEeprom.disabled = true;
+    btnReadEeprom.disabled = true;
   }
+}
+
+function setBusyState(busy) {
+  const isConnected = device && device.opened;
+  btnSig.disabled = busy || !isConnected;
+  btnFlash.disabled = busy || !isConnected || !rawHexText;
+  btnWriteEeprom.disabled = busy || !isConnected || !rawEepText;
+  btnReadEeprom.disabled = busy || !isConnected;
 }
 
 // Wysyłanie i odbieranie pakietów STK500v2 przez USB Bulk
@@ -297,8 +384,12 @@ async function initProgrammer(usbDevice) {
   }
 }
 
-// Automatyczne wykrywanie wcześniej autoryzowanego programatora przy starcie
+// Start aplikacji
 window.addEventListener('DOMContentLoaded', async () => {
+  if (!initVersionManager()) return;
+
+  log(`Programator AVRISP mkII v${APP_VERSION} gotowy. Kliknij „1. Połącz z AVRISP mkII”...`);
+
   if (!('usb' in navigator)) {
     log('UWAGA: Twoja przeglądarka nie obsługuje WebUSB. Użyj Chrome, Edge lub Opera.');
     btnConnect.disabled = true;
@@ -341,7 +432,6 @@ btnConnect.addEventListener('click', async () => {
     log(`Błąd połączenia (${err.name}): ${err.message}`);
     setConnectedState(false);
 
-    // Diagnostyka braku sterownika WinUSB w systemie Windows
     if (isWindows) {
       if (err.name === 'NotFoundError') {
         zadigReason.textContent =
@@ -394,7 +484,6 @@ btnSig.addEventListener('click', async () => {
     const mcuName = KNOWN_SIGNATURES[hexSig] || 'Nieznany układ AVR';
     log(`Sygnatura układu: 0x${hexSig} -> ${mcuName}`);
 
-    // Automatyczne dopasowanie rozmiaru strony, jeśli układ jest na liście
     for (const opt of mcuSelect.options) {
       if (opt.dataset.sig === hexSig) {
         mcuSelect.value = opt.value;
@@ -452,6 +541,38 @@ function parseIntelHex(text, pageSize) {
   return { buffer, dataBytes: memory.size };
 }
 
+// Generator pliku Intel HEX z tablicy bajtów (do eksportu EEPROM)
+function generateIntelHex(bytes) {
+  const lines = [];
+  const rowSize = 16;
+
+  for (let addr = 0; addr < bytes.length; addr += rowSize) {
+    const chunk = bytes.slice(addr, addr + rowSize);
+    const count = chunk.length;
+    const addrHigh = (addr >> 8) & 0xFF;
+    const addrLow = addr & 0xFF;
+
+    let sum = count + addrHigh + addrLow + 0x00;
+    let dataHex = '';
+    for (const b of chunk) {
+      sum += b;
+      dataHex += b.toString(16).padStart(2, '0').toUpperCase();
+    }
+    const checksum = ((~sum + 1) & 0xFF).toString(16).padStart(2, '0').toUpperCase();
+    lines.push(
+      ':' +
+      count.toString(16).padStart(2, '0').toUpperCase() +
+      addr.toString(16).padStart(4, '0').toUpperCase() +
+      '00' +
+      dataHex +
+      checksum
+    );
+  }
+  lines.push(':00000001FF');
+  return lines.join('\r\n') + '\r\n';
+}
+
+// Obsługa wyboru pliku Flash (.hex)
 hexInput.addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -462,14 +583,38 @@ hexInput.addEventListener('change', async (e) => {
     const { buffer, dataBytes } = parseIntelHex(text, pageSize);
 
     rawHexText = text;
-    log(`Wczytano plik "${file.name}" (${dataBytes} B danych, ${buffer.length / pageSize} stron po ${pageSize} B).`);
-    if (device && device.opened) {
-      btnFlash.disabled = false;
-    }
+    log(`Wczytano Flash "${file.name}" (${dataBytes} B danych, ${buffer.length / pageSize} stron po ${pageSize} B).`);
+    if (device && device.opened) btnFlash.disabled = false;
   } catch (err) {
     rawHexText = null;
     btnFlash.disabled = true;
-    log(`BŁĄD PLIKU: ${err.message}`);
+    log(`BŁĄD PLIKU FLASH: ${err.message}`);
+  }
+});
+
+// Obsługa wyboru pliku EEPROM (.eep / .hex)
+eepInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  try {
+    const text = await file.text();
+    const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
+    const eepPageSize = parseInt(selectedOpt.dataset.eepPage, 10);
+    const maxEepSize = parseInt(selectedOpt.dataset.eepSize, 10);
+    const { buffer, dataBytes } = parseIntelHex(text, eepPageSize);
+
+    if (buffer.length > maxEepSize) {
+      throw new Error(`Rozmiar danych EEPROM (${buffer.length} B) przekracza pojemność układu (${maxEepSize} B).`);
+    }
+
+    rawEepText = text;
+    log(`Wczytano EEPROM "${file.name}" (${dataBytes} B danych, ${buffer.length / eepPageSize} stron po ${eepPageSize} B).`);
+    if (device && device.opened) btnWriteEeprom.disabled = false;
+  } catch (err) {
+    rawEepText = null;
+    btnWriteEeprom.disabled = true;
+    log(`BŁĄD PLIKU EEPROM: ${err.message}`);
   }
 });
 
@@ -477,8 +622,7 @@ hexInput.addEventListener('change', async (e) => {
 btnFlash.addEventListener('click', async () => {
   if (!rawHexText) return;
 
-  btnFlash.disabled = true;
-  btnSig.disabled = true;
+  setBusyState(true);
   setProgress(0);
 
   try {
@@ -520,11 +664,11 @@ btnFlash.addEventListener('click', async () => {
       ];
 
       const writeResp = await sendCommand(progCmd);
-      if (writeResp[1] !== 0x00) throw new Error(`Błąd zapisu strony nr ${page}`);
+      if (writeResp[1] !== 0x00) throw new Error(`Błąd zapisu strony Flash nr ${page}`);
       setProgress(((page + 1) / totalPages) * 50);
     }
 
-    log('Weryfikacja zapisanych danych...');
+    log('Weryfikacja pamięci Flash...');
     for (let page = 0; page < totalPages; page++) {
       const byteAddr = page * pageSize;
       const wordAddr = byteAddr >> 1;
@@ -543,24 +687,170 @@ btnFlash.addEventListener('click', async () => {
         0x20
       ]);
 
-      if (readResp[1] !== 0x00) throw new Error(`Błąd odczytu strony nr ${page}`);
+      if (readResp[1] !== 0x00) throw new Error(`Błąd odczytu strony Flash nr ${page}`);
       const readData = readResp.slice(2, 2 + pageSize);
 
       for (let i = 0; i < pageSize; i++) {
         if (readData[i] !== firmware[byteAddr + i]) {
-          throw new Error(`Błąd weryfikacji pod adresem 0x${(byteAddr + i).toString(16).toUpperCase()} (oczekiwano 0x${firmware[byteAddr + i].toString(16)}, odczytano 0x${readData[i].toString(16)})`);
+          throw new Error(`Błąd weryfikacji Flash pod adresem 0x${(byteAddr + i).toString(16).toUpperCase()} (oczekiwano 0x${firmware[byteAddr + i].toString(16)}, odczytano 0x${readData[i].toString(16)})`);
         }
       }
       setProgress(50 + ((page + 1) / totalPages) * 50);
     }
 
-    log('SUKCES! Programowanie i weryfikacja zakończone pomyślnie.');
+    log('SUKCES! Programowanie i weryfikacja Flash zakończone pomyślnie.');
   } catch (err) {
-    log(`BŁĄD: ${err.message}`);
+    log(`BŁĄD FLASH: ${err.message}`);
   } finally {
     await leaveProgMode().catch(() => {});
-    if (rawHexText && device && device.opened) btnFlash.disabled = false;
-    if (device && device.opened) btnSig.disabled = false;
+    setBusyState(false);
+  }
+});
+
+// Zapis i weryfikacja pamięci EEPROM
+btnWriteEeprom.addEventListener('click', async () => {
+  if (!rawEepText) return;
+
+  setBusyState(true);
+  setProgress(0);
+
+  try {
+    const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
+    const eepPageSize = parseInt(selectedOpt.dataset.eepPage, 10);
+    const maxEepSize = parseInt(selectedOpt.dataset.eepSize, 10);
+    const { buffer: eepromData } = parseIntelHex(rawEepText, eepPageSize);
+
+    if (eepromData.length > maxEepSize) {
+      throw new Error(`Rozmiar danych EEPROM (${eepromData.length} B) przekracza pojemność układu (${maxEepSize} B).`);
+    }
+
+    const totalPages = eepromData.length / eepPageSize;
+    log('Wchodzenie w tryb programowania ISP...');
+    await enterProgMode();
+
+    log(`Zapisywanie ${totalPages} stron pamięci EEPROM (rozmiar strony: ${eepPageSize} B)...`);
+    for (let page = 0; page < totalPages; page++) {
+      const byteAddr = page * eepPageSize; // EEPROM w STK500v2 jest adresowany bajtowo
+
+      await sendCommand([
+        CMD_LOAD_ADDRESS,
+        (byteAddr >> 24) & 0xFF,
+        (byteAddr >> 16) & 0xFF,
+        (byteAddr >> 8) & 0xFF,
+        byteAddr & 0xFF
+      ]);
+
+      const pageData = eepromData.slice(byteAddr, byteAddr + eepPageSize);
+      const progCmd = [
+        CMD_PROGRAM_EEPROM_ISP,
+        (eepPageSize >> 8) & 0xFF, eepPageSize & 0xFF,
+        0xC1, // page mode + write page
+        10,   // delay (ms)
+        0xC1, // cmd1: Load EEPROM Memory Page
+        0xC2, // cmd2: Write EEPROM Memory Page
+        0xA0, // cmd3: Read EEPROM Memory
+        0xFF, 0xFF,
+        ...pageData
+      ];
+
+      const writeResp = await sendCommand(progCmd);
+      if (writeResp[1] !== 0x00) throw new Error(`Błąd zapisu strony EEPROM nr ${page}`);
+      setProgress(((page + 1) / totalPages) * 50);
+    }
+
+    log('Weryfikacja pamięci EEPROM...');
+    for (let page = 0; page < totalPages; page++) {
+      const byteAddr = page * eepPageSize;
+
+      await sendCommand([
+        CMD_LOAD_ADDRESS,
+        (byteAddr >> 24) & 0xFF,
+        (byteAddr >> 16) & 0xFF,
+        (byteAddr >> 8) & 0xFF,
+        byteAddr & 0xFF
+      ]);
+
+      const readResp = await sendCommand([
+        CMD_READ_EEPROM_ISP,
+        (eepPageSize >> 8) & 0xFF, eepPageSize & 0xFF,
+        0xA0 // Read EEPROM Memory
+      ]);
+
+      if (readResp[1] !== 0x00) throw new Error(`Błąd odczytu strony EEPROM nr ${page}`);
+      const readData = readResp.slice(2, 2 + eepPageSize);
+
+      for (let i = 0; i < eepPageSize; i++) {
+        if (readData[i] !== eepromData[byteAddr + i]) {
+          throw new Error(`Błąd weryfikacji EEPROM pod adresem 0x${(byteAddr + i).toString(16).toUpperCase()} (oczekiwano 0x${eepromData[byteAddr + i].toString(16)}, odczytano 0x${readData[i].toString(16)})`);
+        }
+      }
+      setProgress(50 + ((page + 1) / totalPages) * 50);
+    }
+
+    log('SUKCES! Zapis i weryfikacja pamięci EEPROM zakończone pomyślnie.');
+  } catch (err) {
+    log(`BŁĄD EEPROM: ${err.message}`);
+  } finally {
+    await leaveProgMode().catch(() => {});
+    setBusyState(false);
+  }
+});
+
+// Odczyt całej pamięci EEPROM z układu i zapis do pliku .hex
+btnReadEeprom.addEventListener('click', async () => {
+  setBusyState(true);
+  setProgress(0);
+
+  try {
+    const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
+    const totalEepSize = parseInt(selectedOpt.dataset.eepSize, 10);
+    const chunkSize = 64; // Odczyt w blokach po 64 bajty
+    const fullBuffer = new Uint8Array(totalEepSize);
+
+    log(`Odczytywanie pamięci EEPROM (${totalEepSize} B)...`);
+    await enterProgMode();
+
+    for (let addr = 0; addr < totalEepSize; addr += chunkSize) {
+      const len = Math.min(chunkSize, totalEepSize - addr);
+
+      await sendCommand([
+        CMD_LOAD_ADDRESS,
+        (addr >> 24) & 0xFF,
+        (addr >> 16) & 0xFF,
+        (addr >> 8) & 0xFF,
+        addr & 0xFF
+      ]);
+
+      const readResp = await sendCommand([
+        CMD_READ_EEPROM_ISP,
+        (len >> 8) & 0xFF, len & 0xFF,
+        0xA0 // Read EEPROM Memory
+      ]);
+
+      if (readResp[1] !== 0x00) throw new Error(`Błąd odczytu EEPROM pod adresem 0x${addr.toString(16)}`);
+      fullBuffer.set(readResp.slice(2, 2 + len), addr);
+      setProgress(((addr + len) / totalEepSize) * 100);
+    }
+
+    await leaveProgMode();
+
+    const hexContent = generateIntelHex(fullBuffer);
+    const blob = new Blob([hexContent], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `eeprom_backup_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.hex`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    log(`SUKCES! Odczytano ${totalEepSize} B pamięci EEPROM i pobrano plik .hex.`);
+  } catch (err) {
+    log(`BŁĄD ODCZYTU EEPROM: ${err.message}`);
+    await leaveProgMode().catch(() => {});
+  } finally {
+    setBusyState(false);
   }
 });
 </script>
