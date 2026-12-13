@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>WebUSB AVRISP mkII Programmer v0.0.2</title>
+  <title>WebUSB AVRISP mkII Programmer v0.0.3</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -147,7 +147,7 @@
 <body>
 
   <div class="row" style="margin-bottom: 1rem;">
-    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.2</span></h2>
+    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.3</span></h2>
     <span id="statusBadge" class="status-badge">Rozłączony</span>
   </div>
 
@@ -170,22 +170,23 @@
       <button id="btnConnect">1. Połącz z AVRISP mkII</button>
       <button id="btnSig" class="secondary" disabled>Odczytaj sygnaturę MCU</button>
       <select id="mcuSelect" title="Wybierz mikrokontroler">
-        <option value="128" data-sig="1E 95 0F" data-eep-page="4" data-eep-size="1024">ATmega328P (Flash: 128B, EEP: 1KB)</option>
-        <option value="128" data-sig="1E 94 06" data-eep-page="4" data-eep-size="512">ATmega168P (Flash: 128B, EEP: 512B)</option>
-        <option value="64"  data-sig="1E 93 07" data-eep-page="4" data-eep-size="512">ATmega8 / ATmega8A (Flash: 64B, EEP: 512B)</option>
-        <option value="128" data-sig="1E 95 02" data-eep-page="4" data-eep-size="1024">ATmega32 / ATmega32A (Flash: 128B, EEP: 1KB)</option>
-        <option value="128" data-sig="1E 94 03" data-eep-page="4" data-eep-size="512">ATmega16 / ATmega16A (Flash: 128B, EEP: 512B)</option>
-        <option value="64"  data-sig="1E 93 0B" data-eep-page="8" data-eep-size="512">ATtiny85 (Flash: 64B, EEP: 512B)</option>
+        <option value="128" data-sig="1E 95 0F" data-flash-size="32768" data-eep-page="4" data-eep-size="1024">ATmega328P (Flash: 32KB, EEP: 1KB)</option>
+        <option value="128" data-sig="1E 94 06" data-flash-size="16384" data-eep-page="4" data-eep-size="512">ATmega168P (Flash: 16KB, EEP: 512B)</option>
+        <option value="64"  data-sig="1E 93 07" data-flash-size="8192"  data-eep-page="4" data-eep-size="512">ATmega8 / ATmega8A (Flash: 8KB, EEP: 512B)</option>
+        <option value="128" data-sig="1E 95 02" data-flash-size="32768" data-eep-page="4" data-eep-size="1024">ATmega32 / ATmega32A (Flash: 32KB, EEP: 1KB)</option>
+        <option value="128" data-sig="1E 94 03" data-flash-size="16384" data-eep-page="4" data-eep-size="512">ATmega16 / ATmega16A (Flash: 16KB, EEP: 512B)</option>
+        <option value="64"  data-sig="1E 93 0B" data-flash-size="8192"  data-eep-page="8" data-eep-size="512">ATtiny85 (Flash: 8KB, EEP: 512B)</option>
       </select>
     </div>
   </div>
 
   <!-- Krok 2: Pamięć Flash -->
   <div class="card">
-    <label for="hexFile">2. Pamięć <b>Flash</b> — wybierz plik wsadu (<code>.hex</code>):</label>
+    <label for="hexFile">2. Pamięć <b>Flash</b> — wybierz plik wsadu (<code>.hex</code>) lub odczytaj z układu:</label>
     <input type="file" id="hexFile" accept=".hex" disabled>
     <div class="row">
       <button id="btnFlash" disabled>3. Wgraj Flash (Erase + Write + Verify)</button>
+      <button id="btnReadFlash" class="secondary" disabled>Odczytaj Flash (.hex)</button>
     </div>
   </div>
 
@@ -208,7 +209,7 @@
 
 <script>
 // Wersja aplikacji (zmiana tej wartości wymusza automatyczne przeładowanie strony)
-const APP_VERSION = '0.0.2';
+const APP_VERSION = '0.0.3';
 
 // Identyfikatory USB dla AVRISP mkII
 const AVRISP_VID = 0x03eb;
@@ -256,6 +257,7 @@ const btnSig = document.getElementById('btnSig');
 const mcuSelect = document.getElementById('mcuSelect');
 const hexInput = document.getElementById('hexFile');
 const btnFlash = document.getElementById('btnFlash');
+const btnReadFlash = document.getElementById('btnReadFlash');
 const eepInput = document.getElementById('eepFile');
 const btnWriteEeprom = document.getElementById('btnWriteEeprom');
 const btnReadEeprom = document.getElementById('btnReadEeprom');
@@ -328,6 +330,7 @@ function setConnectedState(connected) {
     statusBadge.classList.add('connected');
     btnSig.disabled = false;
     hexInput.disabled = false;
+    btnReadFlash.disabled = false;
     eepInput.disabled = false;
     btnReadEeprom.disabled = false;
     if (rawHexText) btnFlash.disabled = false;
@@ -338,6 +341,7 @@ function setConnectedState(connected) {
     btnSig.disabled = true;
     hexInput.disabled = true;
     btnFlash.disabled = true;
+    btnReadFlash.disabled = true;
     eepInput.disabled = true;
     btnWriteEeprom.disabled = true;
     btnReadEeprom.disabled = true;
@@ -348,6 +352,7 @@ function setBusyState(busy) {
   const isConnected = device && device.opened;
   btnSig.disabled = busy || !isConnected;
   btnFlash.disabled = busy || !isConnected || !rawHexText;
+  btnReadFlash.disabled = busy || !isConnected;
   btnWriteEeprom.disabled = busy || !isConnected || !rawEepText;
   btnReadEeprom.disabled = busy || !isConnected;
 }
@@ -541,12 +546,28 @@ function parseIntelHex(text, pageSize) {
   return { buffer, dataBytes: memory.size };
 }
 
-// Generator pliku Intel HEX z tablicy bajtów (do eksportu EEPROM)
+// Generator pliku Intel HEX z tablicy bajtów (obsługuje również pamięć > 64 KB)
 function generateIntelHex(bytes) {
   const lines = [];
   const rowSize = 16;
+  let currentUpperAddr = -1;
 
   for (let addr = 0; addr < bytes.length; addr += rowSize) {
+    const upperAddr = (addr >> 16) & 0xFFFF;
+    if (upperAddr !== currentUpperAddr) {
+      currentUpperAddr = upperAddr;
+      const hi = (upperAddr >> 8) & 0xFF;
+      const lo = upperAddr & 0xFF;
+      const extSum = (0x02 + 0x00 + 0x00 + 0x04 + hi + lo) & 0xFF;
+      const extChecksum = ((~extSum + 1) & 0xFF).toString(16).padStart(2, '0').toUpperCase();
+      lines.push(
+        ':02000004' +
+        hi.toString(16).padStart(2, '0').toUpperCase() +
+        lo.toString(16).padStart(2, '0').toUpperCase() +
+        extChecksum
+      );
+    }
+
     const chunk = bytes.slice(addr, addr + rowSize);
     const count = chunk.length;
     const addrHigh = (addr >> 8) & 0xFF;
@@ -570,6 +591,18 @@ function generateIntelHex(bytes) {
   }
   lines.push(':00000001FF');
   return lines.join('\r\n') + '\r\n';
+}
+
+function downloadHexFile(hexContent, prefix) {
+  const blob = new Blob([hexContent], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${prefix}_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.hex`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 // Obsługa wyboru pliku Flash (.hex)
@@ -707,6 +740,59 @@ btnFlash.addEventListener('click', async () => {
   }
 });
 
+// Odczyt całej pamięci Flash z układu i zapis do pliku .hex
+btnReadFlash.addEventListener('click', async () => {
+  setBusyState(true);
+  setProgress(0);
+
+  try {
+    const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
+    const totalFlashSize = parseInt(selectedOpt.dataset.flashSize, 10);
+    const chunkSize = 256; // Odczyt w blokach po 256 bajtów (128 słów)
+    const fullBuffer = new Uint8Array(totalFlashSize);
+
+    log(`Odczytywanie pamięci Flash (${totalFlashSize} B)...`);
+    await enterProgMode();
+
+    for (let byteAddr = 0; byteAddr < totalFlashSize; byteAddr += chunkSize) {
+      const len = Math.min(chunkSize, totalFlashSize - byteAddr);
+      const wordAddr = byteAddr >> 1; // Adresowanie Flash w STK500v2 jest słowowe (16-bit)
+
+      await sendCommand([
+        CMD_LOAD_ADDRESS,
+        (wordAddr >> 24) & 0xFF,
+        (wordAddr >> 16) & 0xFF,
+        (wordAddr >> 8) & 0xFF,
+        wordAddr & 0xFF
+      ]);
+
+      const readResp = await sendCommand([
+        CMD_READ_FLASH_ISP,
+        (len >> 8) & 0xFF, len & 0xFF,
+        0x20 // Read Program Memory
+      ]);
+
+      if (readResp[1] !== 0x00) {
+        throw new Error(`Błąd odczytu Flash pod adresem 0x${byteAddr.toString(16).toUpperCase()}`);
+      }
+
+      fullBuffer.set(readResp.slice(2, 2 + len), byteAddr);
+      setProgress(((byteAddr + len) / totalFlashSize) * 100);
+    }
+
+    await leaveProgMode();
+
+    const hexContent = generateIntelHex(fullBuffer);
+    downloadHexFile(hexContent, 'flash_backup');
+    log(`SUKCES! Odczytano ${totalFlashSize} B pamięci Flash i pobrano plik .hex.`);
+  } catch (err) {
+    log(`BŁĄD ODCZYTU FLASH: ${err.message}`);
+    await leaveProgMode().catch(() => {});
+  } finally {
+    setBusyState(false);
+  }
+});
+
 // Zapis i weryfikacja pamięci EEPROM
 btnWriteEeprom.addEventListener('click', async () => {
   if (!rawEepText) return;
@@ -835,16 +921,7 @@ btnReadEeprom.addEventListener('click', async () => {
     await leaveProgMode();
 
     const hexContent = generateIntelHex(fullBuffer);
-    const blob = new Blob([hexContent], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `eeprom_backup_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.hex`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-
+    downloadHexFile(hexContent, 'eeprom_backup');
     log(`SUKCES! Odczytano ${totalEepSize} B pamięci EEPROM i pobrano plik .hex.`);
   } catch (err) {
     log(`BŁĄD ODCZYTU EEPROM: ${err.message}`);
