@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>WebUSB AVRISP mkII Programmer v0.0.4</title>
+  <title>WebUSB AVRISP mkII Programmer v0.0.5</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -147,7 +147,7 @@
 <body>
 
   <div class="row" style="margin-bottom: 1rem;">
-    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.4</span></h2>
+    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.5</span></h2>
     <span id="statusBadge" class="status-badge">Rozłączony</span>
   </div>
 
@@ -209,7 +209,7 @@
 
 <script>
 // Wersja aplikacji (zmiana tej wartości wymusza automatyczne przeładowanie strony)
-const APP_VERSION = '0.0.4';
+const APP_VERSION = '0.0.5';
 
 // Identyfikatory USB dla AVRISP mkII
 const AVRISP_VID = 0x03eb;
@@ -661,7 +661,10 @@ eepInput.addEventListener('change', async (e) => {
   }
 });
 
-// Kasowanie, zapis i weryfikacja pamięci Flash
+// Pomocnicza funkcja opóźnienia
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Kasowanie, zapis i weryfikacja pamięci Flash (poprawiony tryb zapisu 0x91 + pauza po Erase)
 btnFlash.addEventListener('click', async () => {
   if (!rawHexText) return;
 
@@ -677,37 +680,45 @@ btnFlash.addEventListener('click', async () => {
     await enterProgMode();
 
     log('Czyszczenie pamięci układu (Chip Erase)...');
-    const eraseResp = await sendCommand([CMD_CHIP_ERASE_ISP, 20, 0, 0xAC, 0x80, 0x00, 0x00]);
-    if (eraseResp[1] !== 0x00) throw new Error('Błąd kasowania pamięci Flash.');
+    const eraseResp = await sendCommand([CMD_CHIP_ERASE_ISP, 50, 0, 0xAC, 0x80, 0x00, 0x00]);
+    if (eraseResp[1] !== 0x00) {
+      throw new Error(`Błąd kasowania pamięci Flash (status: 0x${eraseResp[1].toString(16)}).`);
+    }
+    await sleep(50); // Daj układowi chwilę po pełnym kasowaniu
 
     log(`Zapisywanie ${totalPages} stron pamięci Flash (rozmiar strony: ${pageSize} B)...`);
     for (let page = 0; page < totalPages; page++) {
       const byteAddr = page * pageSize;
       const wordAddr = byteAddr >> 1;
 
-      await sendCommand([
+      const addrResp = await sendCommand([
         CMD_LOAD_ADDRESS,
         (wordAddr >> 24) & 0xFF,
         (wordAddr >> 16) & 0xFF,
         (wordAddr >> 8) & 0xFF,
         wordAddr & 0xFF
       ]);
+      if (addrResp[1] !== 0x00) {
+        throw new Error(`Błąd CMD_LOAD_ADDRESS przy zapisie strony ${page} (status: 0x${addrResp[1].toString(16)})`);
+      }
 
       const pageData = firmware.slice(byteAddr, byteAddr + pageSize);
       const progCmd = [
         CMD_PROGRAM_FLASH_ISP,
         (pageSize >> 8) & 0xFF, pageSize & 0xFF,
-        0xC1, // page mode + write page
-        10,   // delay
+        0x91, // Write Page (0x80) | Timed Delay (0x10) | Page Mode (0x01)
+        15,   // delay w ms po zapisie strony
         0x40, // Load Program Memory Page
         0x4C, // Write Program Memory Page
         0x20, // Read Program Memory
-        0xFF, 0xFF,
+        0x00, 0x00,
         ...pageData
       ];
 
       const writeResp = await sendCommand(progCmd);
-      if (writeResp[1] !== 0x00) throw new Error(`Błąd zapisu strony Flash nr ${page}`);
+      if (writeResp[1] !== 0x00) {
+        throw new Error(`Błąd zapisu strony Flash nr ${page} (status: 0x${writeResp[1].toString(16)})`);
+      }
       setProgress(((page + 1) / totalPages) * 50);
     }
 
@@ -730,12 +741,17 @@ btnFlash.addEventListener('click', async () => {
         0x20
       ]);
 
-      if (readResp[1] !== 0x00) throw new Error(`Błąd odczytu strony Flash nr ${page}`);
+      if (readResp[1] !== 0x00) {
+        throw new Error(`Błąd odczytu strony Flash nr ${page} (status: 0x${readResp[1].toString(16)})`);
+      }
       const readData = readResp.slice(2, 2 + pageSize);
 
       for (let i = 0; i < pageSize; i++) {
         if (readData[i] !== firmware[byteAddr + i]) {
-          throw new Error(`Błąd weryfikacji Flash pod adresem 0x${(byteAddr + i).toString(16).toUpperCase()} (oczekiwano 0x${firmware[byteAddr + i].toString(16)}, odczytano 0x${readData[i].toString(16)})`);
+          throw new Error(
+            `Błąd weryfikacji Flash pod adresem 0x${(byteAddr + i).toString(16).toUpperCase()} ` +
+            `(oczekiwano 0x${firmware[byteAddr + i].toString(16)}, odczytano 0x${readData[i].toString(16)})`
+          );
         }
       }
       setProgress(50 + ((page + 1) / totalPages) * 50);
