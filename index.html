@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>WebUSB AVRISP mkII Programmer v0.0.3</title>
+  <title>WebUSB AVRISP mkII Programmer v0.0.4</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -147,7 +147,7 @@
 <body>
 
   <div class="row" style="margin-bottom: 1rem;">
-    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.3</span></h2>
+    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.4</span></h2>
     <span id="statusBadge" class="status-badge">Rozłączony</span>
   </div>
 
@@ -209,7 +209,7 @@
 
 <script>
 // Wersja aplikacji (zmiana tej wartości wymusza automatyczne przeładowanie strony)
-const APP_VERSION = '0.0.3';
+const APP_VERSION = '0.0.4';
 
 // Identyfikatory USB dla AVRISP mkII
 const AVRISP_VID = 0x03eb;
@@ -474,13 +474,20 @@ async function leaveProgMode() {
   await sendCommand([CMD_LEAVE_PROGMODE_ISP, 1, 1]);
 }
 
-// Odczyt sygnatury mikrokontrolera
+// Odczyt sygnatury mikrokontrolera (poprawiona wersja z diagnostyką)
 btnSig.addEventListener('click', async () => {
+  setBusyState(true);
   try {
     await enterProgMode();
     const sig = [];
     for (let i = 0; i < 3; i++) {
-      const resp = await sendCommand([CMD_READ_SIGNATURE_ISP, 4, 4, 0x30, 0x00, i, 0x00]);
+      // CMD_READ_SIGNATURE_ISP: [0x1B, RetAddr, cmd1, cmd2, cmd3, cmd4]
+      // RetAddr = 4 oznacza zwrot 4. bajtu z transakcji SPI
+      const resp = await sendCommand([CMD_READ_SIGNATURE_ISP, 4, 0x30, 0x00, i, 0x00]);
+      if (resp[1] !== 0x00) {
+        const raw = Array.from(resp).map(b => b.toString(16).padStart(2, '0')).join(' ');
+        throw new Error(`Błąd odczytu bajtu sygnatury #${i} (status: 0x${resp[1].toString(16)}, RAW: ${raw})`);
+      }
       sig.push(resp[2].toString(16).padStart(2, '0').toUpperCase());
     }
     await leaveProgMode();
@@ -489,10 +496,11 @@ btnSig.addEventListener('click', async () => {
     const mcuName = KNOWN_SIGNATURES[hexSig] || 'Nieznany układ AVR';
     log(`Sygnatura układu: 0x${hexSig} -> ${mcuName}`);
 
-    for (const opt of mcuSelect.options) {
+    // Poprawne zaznaczenie konkretnego układu (nie tylko pierwszego o tym samym rozmiarze strony)
+    for (let idx = 0; idx < mcuSelect.options.length; idx++) {
+      const opt = mcuSelect.options[idx];
       if (opt.dataset.sig === hexSig) {
-        mcuSelect.value = opt.value;
-        opt.selected = true;
+        mcuSelect.selectedIndex = idx;
         log(`Automatycznie wybrano profil: ${opt.text}`);
         break;
       }
@@ -500,6 +508,8 @@ btnSig.addEventListener('click', async () => {
   } catch (err) {
     log(`Błąd odczytu sygnatury: ${err.message}`);
     await leaveProgMode().catch(() => {});
+  } finally {
+    setBusyState(false);
   }
 });
 
