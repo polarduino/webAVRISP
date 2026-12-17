@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+html_content = r'''<!DOCTYPE html>
 <html lang="pl">
 <head>
   <meta charset="UTF-8">
@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>WebUSB AVRISP mkII Programmer v0.0.5</title>
+  <title>WebUSB AVRISP mkII Programmer v0.0.6</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -114,6 +114,18 @@
     #zadigHelp a { color: #38bdf8; text-decoration: none; font-weight: bold; }
     #zadigHelp a:hover { text-decoration: underline; }
     #zadigHelp code { background: #1a1209; padding: 2px 5px; border-radius: 4px; color: #fde68a; }
+    #browserWarning {
+      display: none;
+      background: #3b1219;
+      border: 1px solid #ef4444;
+      padding: 1.2rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      color: #fecaca;
+    }
+    #browserWarning strong { color: #f87171; font-size: 15px; }
+    #browserWarning p { margin: 8px 0 0 0; font-size: 14px; line-height: 1.45; }
+    #browserWarning code { background: #260b10; padding: 2px 5px; border-radius: 4px; color: #fca5a5; }
     #log {
       background: #0a0a0a;
       color: #00ff66;
@@ -147,8 +159,14 @@
 <body>
 
   <div class="row" style="margin-bottom: 1rem;">
-    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.5</span></h2>
+    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.6</span></h2>
     <span id="statusBadge" class="status-badge">Rozłączony</span>
+  </div>
+
+  <!-- Baner błędu dla przeglądarek bez WebUSB -->
+  <div id="browserWarning" role="alert">
+    <strong>⛔ Twoja przeglądarka nie obsługuje WebUSB</strong>
+    <p id="browserWarningText"></p>
   </div>
 
   <!-- Baner pomocy dla sterownika Zadig / WinUSB -->
@@ -209,7 +227,7 @@
 
 <script>
 // Wersja aplikacji (zmiana tej wartości wymusza automatyczne przeładowanie strony)
-const APP_VERSION = '0.0.5';
+const APP_VERSION = '0.0.6';
 
 // Identyfikatory USB dla AVRISP mkII
 const AVRISP_VID = 0x03eb;
@@ -267,6 +285,8 @@ const zadigHelp = document.getElementById('zadigHelp');
 const zadigReason = document.getElementById('zadigReason');
 const progressWrap = document.getElementById('progressWrap');
 const progressBar = document.getElementById('progressBar');
+const browserWarning = document.getElementById('browserWarning');
+const browserWarningText = document.getElementById('browserWarningText');
 
 function log(msg) {
   const time = new Date().toLocaleTimeString();
@@ -396,8 +416,24 @@ window.addEventListener('DOMContentLoaded', async () => {
   log(`Programator AVRISP mkII v${APP_VERSION} gotowy. Kliknij „1. Połącz z AVRISP mkII”...`);
 
   if (!('usb' in navigator)) {
-    log('UWAGA: Twoja przeglądarka nie obsługuje WebUSB. Użyj Chrome, Edge lub Opera.');
+    const hasWebSerial = 'serial' in navigator;
+    const isFirefox = navigator.userAgent.includes('Firefox');
+
+    if (hasWebSerial) {
+      browserWarningText.innerHTML =
+        `Wykryto obsługę <code>Web Serial</code>${isFirefox ? ' (Firefox)' : ''}, ale programator <b>AVRISP mkII</b> wymaga interfejsu <b>WebUSB</b> (komunikuje się przez surowe pakiety USB Bulk, a nie przez wirtualny port COM/szeregowy). ` +
+        `Aby korzystać z tego programatora, otwórz stronę w przeglądarce opartej na Chromium: <b>Chrome, Edge, Brave lub Opera</b>.`;
+      log('BŁĄD: Wykryto Web Serial, ale brak wymaganego WebUSB (wymagany dla AVRISP mkII).');
+    } else {
+      browserWarningText.innerHTML =
+        `Ta przeglądarka nie udostępnia interfejsu <b>WebUSB</b> wymaganego do bezpośredniej komunikacji z programatorem <b>AVRISP mkII</b>. ` +
+        `Otwórz stronę w <b>Chrome, Edge, Brave lub Opera</b> (przez <code>https://</code> lub <code>http://localhost</code>).`;
+      log('UWAGA: Twoja przeglądarka nie obsługuje WebUSB. Użyj Chrome, Edge, Brave lub Opera.');
+    }
+
+    browserWarning.style.display = 'block';
     btnConnect.disabled = true;
+    statusBadge.textContent = 'Brak WebUSB';
     return;
   }
 
@@ -959,3 +995,10 @@ btnReadEeprom.addEventListener('click', async () => {
 </script>
 </body>
 </html>
+'''
+
+with open("index.html", "w", encoding="utf-8") as f:
+    f.write(html_content)
+
+print("Generated index.html successfully, size:", len(html_content))
+
