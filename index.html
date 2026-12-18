@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>WebUSB AVRISP mkII Programmer v0.0.6</title>
+  <title>WebUSB AVRISP mkII Programmer v0.0.7</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -159,7 +159,7 @@
 <body>
 
   <div class="row" style="margin-bottom: 1rem;">
-    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.6</span></h2>
+    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.7</span></h2>
     <span id="statusBadge" class="status-badge">Rozłączony</span>
   </div>
 
@@ -227,7 +227,7 @@
 
 <script>
 // Wersja aplikacji (zmiana tej wartości wymusza automatyczne przeładowanie strony)
-const APP_VERSION = '0.0.6';
+const APP_VERSION = '0.0.7';
 
 // Identyfikatory USB dla AVRISP mkII
 const AVRISP_VID = 0x03eb;
@@ -387,8 +387,67 @@ async function sendCommand(cmdBytes) {
   return new Uint8Array(res.data.buffer);
 }
 
+// Pomocnicza funkcja ustawiania adresu z weryfikacją odpowiedzi
+async function loadAddress(address, contextLabel) {
+  const addrResp = await sendCommand([
+    CMD_LOAD_ADDRESS,
+    (address >> 24) & 0xFF,
+    (address >> 16) & 0xFF,
+    (address >> 8) & 0xFF,
+    address & 0xFF
+  ]);
+  if (addrResp[1] !== 0x00) {
+    throw new Error(`Błąd CMD_LOAD_ADDRESS (${contextLabel}, status: 0x${addrResp[1].toString(16)})`);
+  }
+}
+
+// Walidacja wcześniej wczytanych plików po zmianie wybranego MCU
+function validateLoadedBuffersForSelectedMcu() {
+  const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
+  const isConnected = device && device.opened;
+
+  if (rawHexText) {
+    try {
+      const pageSize = parseInt(mcuSelect.value, 10);
+      const maxFlashSize = parseInt(selectedOpt.dataset.flashSize, 10);
+      const { buffer } = parseIntelHex(rawHexText, pageSize);
+      if (buffer.length > maxFlashSize) {
+        btnFlash.disabled = true;
+        log(`OSTRZEŻENIE: Wczytany plik Flash (${buffer.length} B) przekracza pojemność wybranego MCU (${maxFlashSize} B).`);
+      } else if (isConnected) {
+        btnFlash.disabled = false;
+      }
+    } catch (err) {
+      btnFlash.disabled = true;
+      log(`BŁĄD PLIKU FLASH: ${err.message}`);
+    }
+  }
+
+  if (rawEepText) {
+    try {
+      const eepPageSize = parseInt(selectedOpt.dataset.eepPage, 10);
+      const maxEepSize = parseInt(selectedOpt.dataset.eepSize, 10);
+      const { buffer } = parseIntelHex(rawEepText, eepPageSize);
+      if (buffer.length > maxEepSize) {
+        btnWriteEeprom.disabled = true;
+        log(`OSTRZEŻENIE: Wczytany plik EEPROM (${buffer.length} B) przekracza pojemność wybranego MCU (${maxEepSize} B).`);
+      } else if (isConnected) {
+        btnWriteEeprom.disabled = false;
+      }
+    } catch (err) {
+      btnWriteEeprom.disabled = true;
+      log(`BŁĄD PLIKU EEPROM: ${err.message}`);
+    }
+  }
+}
+
+mcuSelect.addEventListener('change', validateLoadedBuffersForSelectedMcu);
+
 // Inicjalizacja otwartego urządzenia USB
 async function initProgrammer(usbDevice) {
+  if (device && device.opened) {
+    await device.close().catch(() => {});
+  }
   device = usbDevice;
   await device.open();
   if (device.configuration === null) {
@@ -403,6 +462,7 @@ async function initProgrammer(usbDevice) {
     // Bezpieczna częstotliwość zegara ISP (~125 kHz) dla układów z fabrycznym 1 MHz
     await sendCommand([CMD_SET_PARAMETER, PARAM_SCK_DURATION, 0x06]);
     setConnectedState(true);
+    validateLoadedBuffersForSelectedMcu();
     zadigHelp.style.display = 'none';
   } else {
     throw new Error('Nieprawidłowa odpowiedź na komendę SIGN_ON.');
@@ -538,6 +598,7 @@ btnSig.addEventListener('click', async () => {
       if (opt.dataset.sig === hexSig) {
         mcuSelect.selectedIndex = idx;
         log(`Automatycznie wybrano profil: ${opt.text}`);
+        validateLoadedBuffersForSelectedMcu();
         break;
       }
     }
@@ -549,32 +610,54 @@ btnSig.addEventListener('click', async () => {
   }
 });
 
-// Parser plików Intel HEX z walidacją pustego wsadu
+// Parser plików Intel HEX z walidacją sumy kontrolnej i pustego wsadu
 function parseIntelHex(text, pageSize) {
   const lines = text.split(/\r?\n/);
   const memory = new Map();
   let maxAddr = 0;
   let extAddr = 0;
 
-  for (const line of lines) {
-    const trimmed = line.trim();
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const trimmed = lines[lineIdx].trim();
+    if (!trimmed) continue;
     if (!trimmed.startsWith(':')) continue;
 
-    const byteCount = parseInt(trimmed.substr(1, 2), 16);
-    const addr = parseInt(trimmed.substr(3, 4), 16);
-    const recordType = parseInt(trimmed.substr(7, 2), 16);
+    if (trimmed.length < 11 || ((trimmed.length - 1) % 2) !== 0) {
+      throw new Error(`Nieprawidłowa długość linii ${lineIdx + 1} w pliku HEX.`);
+    }
+
+    const byteCount = parseInt(trimmed.slice(1, 3), 16);
+    const expectedLen = 1 + (byteCount + 5) * 2;
+    if (trimmed.length !== expectedLen) {
+      throw new Error(`Nieprawidłowy format linii ${lineIdx + 1} w pliku HEX (niezgodna liczba bajtów).`);
+    }
+
+    let checksumSum = 0;
+    for (let pos = 1; pos < trimmed.length; pos += 2) {
+      const value = parseInt(trimmed.slice(pos, pos + 2), 16);
+      if (Number.isNaN(value)) {
+        throw new Error(`Nieprawidłowy znak szesnastkowy w linii ${lineIdx + 1} pliku HEX.`);
+      }
+      checksumSum = (checksumSum + value) & 0xFF;
+    }
+    if (checksumSum !== 0) {
+      throw new Error(`Błędna suma kontrolna (checksum) w linii ${lineIdx + 1} pliku HEX.`);
+    }
+
+    const addr = parseInt(trimmed.slice(3, 7), 16);
+    const recordType = parseInt(trimmed.slice(7, 9), 16);
 
     if (recordType === 0x00) { // Data
       for (let i = 0; i < byteCount; i++) {
-        const b = parseInt(trimmed.substr(9 + i * 2, 2), 16);
+        const b = parseInt(trimmed.slice(9 + i * 2, 11 + i * 2), 16);
         const fullAddr = extAddr + addr + i;
         memory.set(fullAddr, b);
         if (fullAddr > maxAddr) maxAddr = fullAddr;
       }
     } else if (recordType === 0x02) { // Extended Segment Address
-      extAddr = parseInt(trimmed.substr(9, 4), 16) << 4;
+      extAddr = parseInt(trimmed.slice(9, 13), 16) << 4;
     } else if (recordType === 0x04) { // Extended Linear Address
-      extAddr = parseInt(trimmed.substr(9, 4), 16) << 16;
+      extAddr = parseInt(trimmed.slice(9, 13), 16) << 16;
     } else if (recordType === 0x01) { // EOF
       break;
     }
@@ -600,7 +683,7 @@ function generateIntelHex(bytes) {
 
   for (let addr = 0; addr < bytes.length; addr += rowSize) {
     const upperAddr = (addr >> 16) & 0xFFFF;
-    if (upperAddr !== currentUpperAddr) {
+    if (upperAddr !== currentUpperAddr && upperAddr > 0) {
       currentUpperAddr = upperAddr;
       const hi = (upperAddr >> 8) & 0xFF;
       const lo = upperAddr & 0xFF;
@@ -616,8 +699,9 @@ function generateIntelHex(bytes) {
 
     const chunk = bytes.slice(addr, addr + rowSize);
     const count = chunk.length;
-    const addrHigh = (addr >> 8) & 0xFF;
-    const addrLow = addr & 0xFF;
+    const addr16 = addr & 0xFFFF;
+    const addrHigh = (addr16 >> 8) & 0xFF;
+    const addrLow = addr16 & 0xFF;
 
     let sum = count + addrHigh + addrLow + 0x00;
     let dataHex = '';
@@ -629,7 +713,7 @@ function generateIntelHex(bytes) {
     lines.push(
       ':' +
       count.toString(16).padStart(2, '0').toUpperCase() +
-      addr.toString(16).padStart(4, '0').toUpperCase() +
+      addr16.toString(16).padStart(4, '0').toUpperCase() +
       '00' +
       dataHex +
       checksum
@@ -658,8 +742,14 @@ hexInput.addEventListener('change', async (e) => {
 
   try {
     const text = await file.text();
+    const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
     const pageSize = parseInt(mcuSelect.value, 10);
+    const maxFlashSize = parseInt(selectedOpt.dataset.flashSize, 10);
     const { buffer, dataBytes } = parseIntelHex(text, pageSize);
+
+    if (buffer.length > maxFlashSize) {
+      throw new Error(`Rozmiar wsadu Flash (${buffer.length} B) przekracza pojemność układu (${maxFlashSize} B).`);
+    }
 
     rawHexText = text;
     log(`Wczytano Flash "${file.name}" (${dataBytes} B danych, ${buffer.length / pageSize} stron po ${pageSize} B).`);
@@ -700,7 +790,7 @@ eepInput.addEventListener('change', async (e) => {
 // Pomocnicza funkcja opóźnienia
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Kasowanie, zapis i weryfikacja pamięci Flash (poprawiony tryb zapisu 0x91 + pauza po Erase)
+// Kasowanie, zapis i weryfikacja pamięci Flash (tryb zapisu 0x91 + pauza po Erase + sprawdzanie pojemności)
 btnFlash.addEventListener('click', async () => {
   if (!rawHexText) return;
 
@@ -708,8 +798,15 @@ btnFlash.addEventListener('click', async () => {
   setProgress(0);
 
   try {
+    const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
     const pageSize = parseInt(mcuSelect.value, 10);
+    const maxFlashSize = parseInt(selectedOpt.dataset.flashSize, 10);
     const { buffer: firmware } = parseIntelHex(rawHexText, pageSize);
+
+    if (firmware.length > maxFlashSize) {
+      throw new Error(`Rozmiar wsadu Flash (${firmware.length} B) przekracza pojemność układu (${maxFlashSize} B).`);
+    }
+
     const totalPages = firmware.length / pageSize;
 
     log('Wchodzenie w tryb programowania ISP...');
@@ -727,16 +824,7 @@ btnFlash.addEventListener('click', async () => {
       const byteAddr = page * pageSize;
       const wordAddr = byteAddr >> 1;
 
-      const addrResp = await sendCommand([
-        CMD_LOAD_ADDRESS,
-        (wordAddr >> 24) & 0xFF,
-        (wordAddr >> 16) & 0xFF,
-        (wordAddr >> 8) & 0xFF,
-        wordAddr & 0xFF
-      ]);
-      if (addrResp[1] !== 0x00) {
-        throw new Error(`Błąd CMD_LOAD_ADDRESS przy zapisie strony ${page} (status: 0x${addrResp[1].toString(16)})`);
-      }
+      await loadAddress(wordAddr, `zapis Flash strona ${page}`);
 
       const pageData = firmware.slice(byteAddr, byteAddr + pageSize);
       const progCmd = [
@@ -763,13 +851,7 @@ btnFlash.addEventListener('click', async () => {
       const byteAddr = page * pageSize;
       const wordAddr = byteAddr >> 1;
 
-      await sendCommand([
-        CMD_LOAD_ADDRESS,
-        (wordAddr >> 24) & 0xFF,
-        (wordAddr >> 16) & 0xFF,
-        (wordAddr >> 8) & 0xFF,
-        wordAddr & 0xFF
-      ]);
+      await loadAddress(wordAddr, `weryfikacja Flash strona ${page}`);
 
       const readResp = await sendCommand([
         CMD_READ_FLASH_ISP,
@@ -820,13 +902,7 @@ btnReadFlash.addEventListener('click', async () => {
       const len = Math.min(chunkSize, totalFlashSize - byteAddr);
       const wordAddr = byteAddr >> 1; // Adresowanie Flash w STK500v2 jest słowowe (16-bit)
 
-      await sendCommand([
-        CMD_LOAD_ADDRESS,
-        (wordAddr >> 24) & 0xFF,
-        (wordAddr >> 16) & 0xFF,
-        (wordAddr >> 8) & 0xFF,
-        wordAddr & 0xFF
-      ]);
+      await loadAddress(wordAddr, `odczyt Flash 0x${byteAddr.toString(16).toUpperCase()}`);
 
       const readResp = await sendCommand([
         CMD_READ_FLASH_ISP,
@@ -855,7 +931,7 @@ btnReadFlash.addEventListener('click', async () => {
   }
 });
 
-// Zapis i weryfikacja pamięci EEPROM
+// Zapis i weryfikacja pamięci EEPROM (tryb 0x91 spójny z Flash)
 btnWriteEeprom.addEventListener('click', async () => {
   if (!rawEepText) return;
 
@@ -880,24 +956,18 @@ btnWriteEeprom.addEventListener('click', async () => {
     for (let page = 0; page < totalPages; page++) {
       const byteAddr = page * eepPageSize; // EEPROM w STK500v2 jest adresowany bajtowo
 
-      await sendCommand([
-        CMD_LOAD_ADDRESS,
-        (byteAddr >> 24) & 0xFF,
-        (byteAddr >> 16) & 0xFF,
-        (byteAddr >> 8) & 0xFF,
-        byteAddr & 0xFF
-      ]);
+      await loadAddress(byteAddr, `zapis EEPROM strona ${page}`);
 
       const pageData = eepromData.slice(byteAddr, byteAddr + eepPageSize);
       const progCmd = [
         CMD_PROGRAM_EEPROM_ISP,
         (eepPageSize >> 8) & 0xFF, eepPageSize & 0xFF,
-        0xC1, // page mode + write page
-        10,   // delay (ms)
+        0x91, // Write Page (0x80) | Timed Delay (0x10) | Page Mode (0x01)
+        15,   // delay (ms)
         0xC1, // cmd1: Load EEPROM Memory Page
         0xC2, // cmd2: Write EEPROM Memory Page
         0xA0, // cmd3: Read EEPROM Memory
-        0xFF, 0xFF,
+        0x00, 0x00,
         ...pageData
       ];
 
@@ -910,13 +980,7 @@ btnWriteEeprom.addEventListener('click', async () => {
     for (let page = 0; page < totalPages; page++) {
       const byteAddr = page * eepPageSize;
 
-      await sendCommand([
-        CMD_LOAD_ADDRESS,
-        (byteAddr >> 24) & 0xFF,
-        (byteAddr >> 16) & 0xFF,
-        (byteAddr >> 8) & 0xFF,
-        byteAddr & 0xFF
-      ]);
+      await loadAddress(byteAddr, `weryfikacja EEPROM strona ${page}`);
 
       const readResp = await sendCommand([
         CMD_READ_EEPROM_ISP,
@@ -961,13 +1025,7 @@ btnReadEeprom.addEventListener('click', async () => {
     for (let addr = 0; addr < totalEepSize; addr += chunkSize) {
       const len = Math.min(chunkSize, totalEepSize - addr);
 
-      await sendCommand([
-        CMD_LOAD_ADDRESS,
-        (addr >> 24) & 0xFF,
-        (addr >> 16) & 0xFF,
-        (addr >> 8) & 0xFF,
-        addr & 0xFF
-      ]);
+      await loadAddress(addr, `odczyt EEPROM 0x${addr.toString(16).toUpperCase()}`);
 
       const readResp = await sendCommand([
         CMD_READ_EEPROM_ISP,
