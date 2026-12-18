@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>WebUSB AVRISP mkII Programmer v0.0.9</title>
+  <title>WebUSB AVRISP mkII Programmer v0.0.10</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -239,7 +239,7 @@
 <body>
 
   <div class="row" style="margin-bottom: 1rem;">
-    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.9</span></h2>
+    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.10</span></h2>
     <span id="statusBadge" class="status-badge">Rozłączony</span>
   </div>
 
@@ -262,12 +262,14 @@
     </ol>
   </div>
 
-  <!-- Krok 1: Połączenie i MCU -->
+  <!-- Krok 1: Połączenie, MCU i import ELF -->
   <div class="card">
     <div class="row">
       <button id="btnConnect">1. Połącz z AVRISP mkII</button>
       <button id="btnSig" class="secondary" disabled>Odczytaj sygnaturę MCU</button>
       <button id="btnErase" class="danger" disabled>Chip Erase</button>
+      <button id="btnImportElf" class="secondary" title="Wczytaj plik produkcyjny .elf (Flash, EEPROM, Fuses, Lock, sygnatura)">Import .elf</button>
+      <input type="file" id="elfFile" accept=".elf" style="display: none;">
       <select id="mcuSelect" title="Wybierz mikrokontroler">
         <option value="128" data-sig="1E 95 0F" data-flash-size="32768"  data-eep-page="4" data-eep-size="1024" data-has-efuse="true">ATmega328P (Flash: 32KB, EEP: 1KB)</option>
         <option value="128" data-sig="1E 95 14" data-flash-size="32768"  data-eep-page="4" data-eep-size="1024" data-has-efuse="true">ATmega328 (Flash: 32KB, EEP: 1KB)</option>
@@ -350,14 +352,15 @@
       </div>
 
       <div class="row">
-        <button id="btnReadFuses" class="secondary" disabled>Odczytaj fusy</button>
+        <button id="btnReadFuses" class="secondary" disabled>Odczytaj fusy i Lock</button>
         <button id="btnWriteFuses" class="danger" disabled>Zapisz fusy</button>
+        <button id="btnWriteLock" class="danger" disabled>Zapisz Lock Bits</button>
         <button id="btnExportFuses" class="secondary">Zapisz konfigurację (.json)</button>
         <button id="btnImportFuses" class="secondary">Wczytaj (.json)</button>
         <input type="file" id="fuseConfigFile" accept=".json" style="display: none;">
       </div>
       <p class="hint">
-        Uwaga: błędne ustawienie Fuse Bitów (np. wyłączenie <code>RSTDISBL</code>, <code>SPIEN</code> lub nieprawidłowe źródło zegara) może zablokować możliwość dalszego programowania przez ISP.
+        Uwaga: błędne ustawienie Fuse Bitów (np. wyłączenie <code>RSTDISBL</code>, <code>SPIEN</code> lub nieprawidłowe źródło zegara) może zablokować możliwość dalszego programowania przez ISP. Zablokowane <b>Lock Bits</b> można przywrócić do <code>0xFF</code> wyłącznie przez pełny <b>Chip Erase</b>.
       </p>
     </div>
   </details>
@@ -367,7 +370,7 @@
 
 <script>
 // Wersja aplikacji (zmiana tej wartości wymusza automatyczne przeładowanie strony)
-const APP_VERSION = '0.0.9';
+const APP_VERSION = '0.0.10';
 
 // Identyfikatory USB dla AVRISP mkII
 const AVRISP_VID = 0x03eb;
@@ -418,6 +421,8 @@ const logEl = document.getElementById('log');
 const btnConnect = document.getElementById('btnConnect');
 const btnSig = document.getElementById('btnSig');
 const btnErase = document.getElementById('btnErase');
+const btnImportElf = document.getElementById('btnImportElf');
+const elfFile = document.getElementById('elfFile');
 const mcuSelect = document.getElementById('mcuSelect');
 const hexInput = document.getElementById('hexFile');
 const btnFlash = document.getElementById('btnFlash');
@@ -435,7 +440,8 @@ const progressBar = document.getElementById('progressBar');
 const browserWarning = document.getElementById('browserWarning');
 const browserWarningText = document.getElementById('browserWarningText');
 
-// Elementy sekcji zaawansowanej (ISP + Fuse Bity)
+// Elementy sekcji zaawansowanej (ISP + Fuse Bity + Lock Bity)
+const advancedPanel = document.getElementById('advancedPanel');
 const ispClockSelect = document.getElementById('ispClockSelect');
 const btnSetIspClock = document.getElementById('btnSetIspClock');
 const fuseLowInput = document.getElementById('fuseLow');
@@ -444,6 +450,7 @@ const fuseExtInput = document.getElementById('fuseExt');
 const lockBitsInput = document.getElementById('lockBits');
 const btnReadFuses = document.getElementById('btnReadFuses');
 const btnWriteFuses = document.getElementById('btnWriteFuses');
+const btnWriteLock = document.getElementById('btnWriteLock');
 const btnExportFuses = document.getElementById('btnExportFuses');
 const btnImportFuses = document.getElementById('btnImportFuses');
 const fuseConfigFile = document.getElementById('fuseConfigFile');
@@ -546,6 +553,7 @@ function setConnectedState(connected) {
     btnSetIspClock.disabled = false;
     btnReadFuses.disabled = false;
     btnWriteFuses.disabled = false;
+    btnWriteLock.disabled = false;
     if (rawHexText) btnFlash.disabled = false;
     if (rawEepText) btnWriteEeprom.disabled = false;
   } else {
@@ -562,6 +570,7 @@ function setConnectedState(connected) {
     btnSetIspClock.disabled = true;
     btnReadFuses.disabled = true;
     btnWriteFuses.disabled = true;
+    btnWriteLock.disabled = true;
   }
 }
 
@@ -569,6 +578,7 @@ function setBusyState(busy) {
   const isConnected = device && device.opened;
   btnSig.disabled = busy || !isConnected;
   btnErase.disabled = busy || !isConnected;
+  btnImportElf.disabled = busy;
   btnFlash.disabled = busy || !isConnected || !rawHexText;
   btnReadFlash.disabled = busy || !isConnected;
   btnWriteEeprom.disabled = busy || !isConnected || !rawEepText;
@@ -576,6 +586,7 @@ function setBusyState(busy) {
   btnSetIspClock.disabled = busy || !isConnected;
   btnReadFuses.disabled = busy || !isConnected;
   btnWriteFuses.disabled = busy || !isConnected;
+  btnWriteLock.disabled = busy || !isConnected;
 }
 
 // Wysyłanie i odbieranie pakietów STK500v2 przez USB Bulk
@@ -859,6 +870,14 @@ async function writeFuseByte(cmdByte2, value, label) {
   await sleep(15);
 }
 
+async function writeLockByte(value) {
+  const resp = await sendCommand([CMD_PROGRAM_LOCK_ISP, 0xAC, 0xE0, 0x00, value & 0xFF]);
+  if (resp[1] !== 0x00) {
+    throw new Error(`Błąd zapisu Lock Bits (status: 0x${resp[1].toString(16)})`);
+  }
+  await sleep(15);
+}
+
 function parseHexByteInput(inputEl, label) {
   const raw = inputEl.value.trim().toUpperCase();
   if (!/^[0-9A-F]{1,2}$/.test(raw)) {
@@ -871,10 +890,252 @@ function toHex2(val) {
   return (val & 0xFF).toString(16).padStart(2, '0').toUpperCase();
 }
 
+// Parser plików produkcyjnych AVR ELF32 (little-endian: Flash, EEPROM, Fuses, Lock, Signature)
+function parseAvrElf(arrayBuffer) {
+  const view = new DataView(arrayBuffer);
+  const bytes = new Uint8Array(arrayBuffer);
+
+  if (bytes.length < 52) {
+    throw new Error('Plik jest za krótki, aby był poprawnym plikiem ELF.');
+  }
+  // Magiczne bajty 0x7F 'E' 'L' 'F'
+  if (bytes[0] !== 0x7F || bytes[1] !== 0x45 || bytes[2] !== 0x4C || bytes[3] !== 0x46) {
+    throw new Error('Nieprawidłowy nagłówek pliku ELF.');
+  }
+  if (bytes[4] !== 1) {
+    throw new Error('Obsługiwane są wyłącznie pliki ELF 32-bitowe.');
+  }
+  if (bytes[5] !== 1) {
+    throw new Error('Obsługiwane są wyłącznie pliki ELF little-endian.');
+  }
+
+  const e_phoff     = view.getUint32(28, true);
+  const e_shoff     = view.getUint32(32, true);
+  const e_phentsize = view.getUint16(42, true);
+  const e_phnum     = view.getUint16(44, true);
+  const e_shentsize = view.getUint16(46, true);
+  const e_shnum     = view.getUint16(48, true);
+  const e_shstrndx  = view.getUint16(50, true);
+
+  const flashChunks = [];
+  const eepromChunks = [];
+  let fuses = null;
+  let lock = null;
+  let signature = null;
+
+  // Mapowanie adresów LMA (physical address) z nagłówków programowych PT_LOAD (p_type === 1)
+  const progHeaders = [];
+  for (let i = 0; i < e_phnum; i++) {
+    const off = e_phoff + i * e_phentsize;
+    if (off + 32 > bytes.length) break;
+    const p_type   = view.getUint32(off + 0, true);
+    const p_offset = view.getUint32(off + 4, true);
+    const p_vaddr  = view.getUint32(off + 8, true);
+    const p_paddr  = view.getUint32(off + 12, true);
+    const p_filesz = view.getUint32(off + 16, true);
+    if (p_type === 1 && p_filesz > 0) {
+      progHeaders.push({ p_offset, p_vaddr, p_paddr, p_filesz });
+    }
+  }
+
+  function vaddrToLma(vaddr, shOffset, shSize) {
+    for (const ph of progHeaders) {
+      if (shOffset >= ph.p_offset && (shOffset + shSize) <= (ph.p_offset + ph.p_filesz)) {
+        return ph.p_paddr + (shOffset - ph.p_offset);
+      }
+    }
+    return vaddr;
+  }
+
+  const readCString = (strTabOffset, nameOffset) => {
+    let s = '';
+    let pos = strTabOffset + nameOffset;
+    while (pos < bytes.length && bytes[pos] !== 0) {
+      s += String.fromCharCode(bytes[pos++]);
+    }
+    return s;
+  };
+
+  if (e_shoff > 0 && e_shnum > 0 && e_shentsize >= 40) {
+    let shStrOff = 0;
+    if (e_shstrndx < e_shnum) {
+      const strHdrOff = e_shoff + e_shstrndx * e_shentsize;
+      if (strHdrOff + 40 <= bytes.length) {
+        shStrOff = view.getUint32(strHdrOff + 16, true);
+      }
+    }
+
+    const SHT_PROGBITS = 1;
+    const SHF_ALLOC = 0x2;
+
+    for (let i = 0; i < e_shnum; i++) {
+      const off = e_shoff + i * e_shentsize;
+      if (off + 40 > bytes.length) break;
+
+      const sh_name   = view.getUint32(off + 0, true);
+      const sh_type   = view.getUint32(off + 4, true);
+      const sh_flags  = view.getUint32(off + 8, true);
+      const sh_addr   = view.getUint32(off + 12, true);
+      const sh_offset = view.getUint32(off + 16, true);
+      const sh_size   = view.getUint32(off + 20, true);
+
+      if (sh_type !== SHT_PROGBITS || sh_size === 0 || (sh_flags & SHF_ALLOC) === 0) continue;
+      if (sh_offset + sh_size > bytes.length) continue;
+
+      const name = shStrOff ? readCString(shStrOff, sh_name) : '';
+      const data = bytes.slice(sh_offset, sh_offset + sh_size);
+      const lma = vaddrToLma(sh_addr, sh_offset, sh_size);
+
+      if (name === '.fuse' || (lma >= 0x820000 && lma < 0x830000)) {
+        fuses = data;
+      } else if (name === '.lock' || (lma >= 0x830000 && lma < 0x840000)) {
+        lock = data[0];
+      } else if (name === '.signature' || (lma >= 0x840000 && lma < 0x850000)) {
+        if (data.length >= 3) signature = data.slice(0, 3);
+      } else if (name === '.eeprom' || (lma >= 0x810000 && lma < 0x820000)) {
+        eepromChunks.push({ addr: lma & 0xFFFF, data });
+      } else if (lma < 0x800000) {
+        flashChunks.push({ addr: lma, data });
+      }
+    }
+  } else {
+    // Fallback na nagłówki programowe PT_LOAD
+    for (const ph of progHeaders) {
+      if (ph.p_offset + ph.p_filesz > bytes.length) continue;
+      const data = bytes.slice(ph.p_offset, ph.p_offset + ph.p_filesz);
+      const addr = ph.p_paddr;
+      if (addr >= 0x820000 && addr < 0x830000) fuses = data;
+      else if (addr >= 0x830000 && addr < 0x840000) lock = data[0];
+      else if (addr >= 0x840000 && addr < 0x850000 && data.length >= 3) signature = data.slice(0, 3);
+      else if (addr >= 0x810000 && addr < 0x820000) eepromChunks.push({ addr: addr & 0xFFFF, data });
+      else if (addr < 0x800000) flashChunks.push({ addr, data });
+    }
+  }
+
+  function chunksToMemory(chunks) {
+    if (chunks.length === 0) return null;
+    let maxEnd = 0;
+    for (const ch of chunks) {
+      if (ch.addr + ch.data.length > maxEnd) maxEnd = ch.addr + ch.data.length;
+    }
+    const buf = new Uint8Array(maxEnd).fill(0xFF);
+    let dataBytes = 0;
+    for (const ch of chunks) {
+      buf.set(ch.data, ch.addr);
+      dataBytes += ch.data.length;
+    }
+    return { buffer: buf, dataBytes };
+  }
+
+  return {
+    flash: chunksToMemory(flashChunks),
+    eeprom: chunksToMemory(eepromChunks),
+    fuses,
+    lock,
+    signature
+  };
+}
+
+// Import pliku produkcyjnego .elf
+btnImportElf.addEventListener('click', () => {
+  elfFile.value = '';
+  elfFile.click();
+});
+
+elfFile.addEventListener('change', async (e) => {
+  resetProgress();
+  const file = e.target.files[0];
+  if (!file) return;
+
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const parsed = parseAvrElf(arrayBuffer);
+    const loadedParts = [];
+
+    // 1. Sygnatura / automatyczny wybór MCU
+    if (parsed.signature) {
+      const sigFwd = Array.from(parsed.signature).map(toHex2).join(' ');
+      const sigRev = Array.from(parsed.signature).reverse().map(toHex2).join(' ');
+      let matchedIdx = -1;
+      let matchedSig = sigFwd;
+
+      for (let idx = 0; idx < mcuSelect.options.length; idx++) {
+        const optSig = mcuSelect.options[idx].dataset.sig;
+        if (optSig === sigFwd) {
+          matchedIdx = idx;
+          matchedSig = sigFwd;
+          break;
+        }
+        if (optSig === sigRev) {
+          matchedIdx = idx;
+          matchedSig = sigRev;
+          break;
+        }
+      }
+
+      if (matchedIdx !== -1) {
+        mcuSelect.selectedIndex = matchedIdx;
+        updateFuseInputsAvailability();
+        loadedParts.push(`MCU: ${mcuSelect.options[matchedIdx].text.split(' (')[0]}`);
+        log(`ELF sygnatura: 0x${matchedSig} -> wybrano profil ${mcuSelect.options[matchedIdx].text}`);
+      } else {
+        log(`ELF sygnatura: 0x${sigFwd} (brak profilu na liście).`);
+      }
+    }
+
+    // 2. Flash
+    if (parsed.flash) {
+      rawHexText = generateIntelHex(parsed.flash.buffer);
+      loadedParts.push(`Flash: ${parsed.flash.dataBytes} B`);
+      log(`ELF Flash: ${parsed.flash.dataBytes} B danych (rozmiar bufora: ${parsed.flash.buffer.length} B).`);
+    }
+
+    // 3. EEPROM
+    if (parsed.eeprom) {
+      rawEepText = generateIntelHex(parsed.eeprom.buffer);
+      loadedParts.push(`EEPROM: ${parsed.eeprom.dataBytes} B`);
+      log(`ELF EEPROM: ${parsed.eeprom.dataBytes} B danych (rozmiar bufora: ${parsed.eeprom.buffer.length} B).`);
+    }
+
+    // 4. Fuse Bity
+    let openedAdvanced = false;
+    if (parsed.fuses && parsed.fuses.length > 0) {
+      fuseLowInput.value = toHex2(parsed.fuses[0]);
+      if (parsed.fuses.length >= 2) fuseHighInput.value = toHex2(parsed.fuses[1]);
+      if (parsed.fuses.length >= 3 && !fuseExtInput.disabled) fuseExtInput.value = toHex2(parsed.fuses[2]);
+      const fuseDesc = Array.from(parsed.fuses).map(b => '0x' + toHex2(b)).join(', ');
+      loadedParts.push(`Fusy: ${fuseDesc}`);
+      log(`ELF Fuse Bity: ${fuseDesc}`);
+      openedAdvanced = true;
+    }
+
+    // 5. Lock Bits
+    if (parsed.lock !== null && parsed.lock !== undefined) {
+      lockBitsInput.value = toHex2(parsed.lock);
+      loadedParts.push(`Lock: 0x${toHex2(parsed.lock)}`);
+      log(`ELF Lock Bits: 0x${toHex2(parsed.lock)}`);
+      openedAdvanced = true;
+    }
+
+    if (openedAdvanced) {
+      advancedPanel.open = true;
+    }
+
+    if (loadedParts.length === 0) {
+      throw new Error('W pliku ELF nie znaleziono żadnych sekcji AVR (Flash, EEPROM, Fuses, Lock, Signature).');
+    }
+
+    validateLoadedBuffersForSelectedMcu();
+    log(`SUKCES! Zaimportowano "${file.name}" (${loadedParts.join(' | ')}).`);
+  } catch (err) {
+    log(`BŁĄD IMPORTU ELF: ${err.message}`);
+  }
+});
+
 // Odczyt Fuse Bitów i Lock Bitów
 btnReadFuses.addEventListener('click', async () => {
   setBusyState(true);
-  setProgress(0, 'Odczyt Fuse Bitów...');
+  setProgress(0, 'Odczyt Fuse Bitów i Lock Bits...');
 
   try {
     await enterProgMode();
@@ -895,7 +1156,7 @@ btnReadFuses.addEventListener('click', async () => {
 
     const extMsg = ext !== null ? `, Extended: 0x${toHex2(ext)}` : ', Extended: brak';
     log(`Odczytano fusy -> Low: 0x${toHex2(low)}, High: 0x${toHex2(high)}${extMsg}, Lock: 0x${toHex2(lock)}`);
-    setProgress(100, 'Gotowe — odczytano Fuse Bity.');
+    setProgress(100, 'Gotowe — odczytano Fuse Bity i Lock Bits.');
   } catch (err) {
     log(`BŁĄD ODCZYTU FUSÓW: ${err.message}`);
     setProgress(0, 'Błąd odczytu Fuse Bitów.');
@@ -973,7 +1234,48 @@ btnWriteFuses.addEventListener('click', async () => {
   }
 });
 
-// Eksport konfiguracji fusów do pliku JSON
+// Zapis Lock Bits (z potwierdzeniem i weryfikacją po zapisie)
+btnWriteLock.addEventListener('click', async () => {
+  setBusyState(true);
+  setProgress(0, 'Sprawdzanie wartości Lock Bits...');
+
+  try {
+    const lockVal = parseHexByteInput(lockBitsInput, 'Lock Bits');
+    const summary =
+      `Czy na pewno chcesz zapisać Lock Bits: 0x${toHex2(lockVal)}?\n\n` +
+      `Uwaga: wyzerowane bity blokady zabezpieczają pamięć przed odczytem/zapisem. ` +
+      `Odblokowanie Lock Bits jest możliwe wyłącznie przez pełny Chip Erase.`;
+
+    if (!window.confirm(summary)) {
+      log('Anulowano zapis Lock Bits.');
+      resetProgress();
+      return;
+    }
+
+    await enterProgMode();
+    await checkAndSelectMcuBySignature();
+
+    setProgress(50, 'Zapis Lock Bits...');
+    await writeLockByte(lockVal);
+
+    setProgress(80, 'Weryfikacja Lock Bits...');
+    const checkLock = await readLockByte();
+    if (checkLock !== lockVal) {
+      log(`UWAGA: Lock Bits po zapisie to 0x${toHex2(checkLock)} (zapisano 0x${toHex2(lockVal)} — nieużywane bity mogły się zamaskować).`);
+    }
+    lockBitsInput.value = toHex2(checkLock);
+    log(`SUKCES! Zapisano Lock Bits -> 0x${toHex2(checkLock)}`);
+    setProgress(100, 'Gotowe — Lock Bits zapisane.');
+  } catch (err) {
+    log(`BŁĄD ZAPISU LOCK BITS: ${err.message}`);
+    setProgress(0, 'Błąd zapisu Lock Bits.');
+  } finally {
+    await leaveProgMode().catch(() => {});
+    setBusyState(false);
+  }
+});
+
+// Eksport konfiguracji fusów i Lock Bits do pliku JSON
 btnExportFuses.addEventListener('click', () => {
   try {
     const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
