@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>WebUSB AVRISP mkII Programmer v0.0.10</title>
+  <title>WebUSB AVRISP mkII Programmer v0.0.12</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -136,6 +136,13 @@
     button.danger:hover:not(:disabled) {
       background: #b91c1c;
     }
+    button.success {
+      background: #15803d;
+      border: 1px solid #16a34a;
+    }
+    button.success:hover:not(:disabled) {
+      background: #16a34a;
+    }
     select, input[type="file"] {
       background: #252526;
       color: #e0e0e0;
@@ -213,11 +220,13 @@
       line-height: 1.45;
       white-space: pre-wrap;
     }
+    .card.progress-card {
+      padding: 0.9rem 1.5rem;
+    }
     .progress-status {
-      margin-top: 12px;
       font-size: 13px;
       color: #93c5fd;
-      display: none;
+      margin-bottom: 6px;
     }
     .progress-wrap {
       width: 100%;
@@ -225,8 +234,6 @@
       background: #2a2a2a;
       border-radius: 4px;
       overflow: hidden;
-      margin-top: 6px;
-      display: none;
     }
     .progress-bar {
       height: 100%;
@@ -239,7 +246,7 @@
 <body>
 
   <div class="row" style="margin-bottom: 1rem;">
-    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.10</span></h2>
+    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.12</span></h2>
     <span id="statusBadge" class="status-badge">Rozłączony</span>
   </div>
 
@@ -286,13 +293,21 @@
     </div>
   </div>
 
+  <!-- Panel postępu i statusu operacji -->
+  <div class="card progress-card" id="progressCard">
+    <div id="progressStatus" class="progress-status">Gotowy</div>
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-bar" id="progressBar"></div>
+    </div>
+  </div>
+
   <!-- Krok 2: Pamięć Flash -->
   <div class="card">
     <label for="hexFile">2. Pamięć <b>Flash</b> — wybierz plik wsadu (<code>.hex</code>) lub odczytaj z układu:</label>
     <input type="file" id="hexFile" accept=".hex" disabled>
     <div class="row">
       <button id="btnFlash" disabled>3. Wgraj Flash (Erase + Write + Verify)</button>
-      <button id="btnReadFlash" class="secondary" disabled>Odczytaj Flash (.hex)</button>
+      <button id="btnReadFlash" class="success" disabled>Odczytaj Flash (.hex)</button>
     </div>
   </div>
 
@@ -302,12 +317,8 @@
     <input type="file" id="eepFile" accept=".eep,.hex" disabled>
     <div class="row">
       <button id="btnWriteEeprom" disabled>Wgraj EEPROM (Write + Verify)</button>
-      <button id="btnReadEeprom" class="secondary" disabled>Odczytaj EEPROM (.hex)</button>
+      <button id="btnReadEeprom" class="success" disabled>Odczytaj EEPROM (.hex)</button>
       <button id="btnClearLog" class="secondary" style="margin-left: auto;">Wyczyść log</button>
-    </div>
-    <div id="progressStatus" class="progress-status"></div>
-    <div class="progress-wrap" id="progressWrap">
-      <div class="progress-bar" id="progressBar"></div>
     </div>
   </div>
 
@@ -352,7 +363,7 @@
       </div>
 
       <div class="row">
-        <button id="btnReadFuses" class="secondary" disabled>Odczytaj fusy i Lock</button>
+        <button id="btnReadFuses" class="success" disabled>Odczytaj fusy i Lock</button>
         <button id="btnWriteFuses" class="danger" disabled>Zapisz fusy</button>
         <button id="btnWriteLock" class="danger" disabled>Zapisz Lock Bits</button>
         <button id="btnExportFuses" class="secondary">Zapisz konfigurację (.json)</button>
@@ -370,7 +381,7 @@
 
 <script>
 // Wersja aplikacji (zmiana tej wartości wymusza automatyczne przeładowanie strony)
-const APP_VERSION = '0.0.10';
+const APP_VERSION = '0.0.12';
 
 // Identyfikatory USB dla AVRISP mkII
 const AVRISP_VID = 0x03eb;
@@ -514,19 +525,15 @@ btnClearLog.addEventListener('click', () => {
 });
 
 function setProgress(percent, statusText = null) {
-  progressWrap.style.display = 'block';
   progressBar.style.width = `${Math.min(100, Math.max(0, percent))}%`;
   if (statusText !== null) {
-    progressStatus.style.display = 'block';
     progressStatus.textContent = statusText;
   }
 }
 
 function resetProgress() {
   progressBar.style.width = '0%';
-  progressWrap.style.display = 'none';
-  progressStatus.textContent = '';
-  progressStatus.style.display = 'none';
+  progressStatus.textContent = 'Gotowy';
 }
 
 function updateFuseInputsAvailability() {
@@ -1670,16 +1677,21 @@ btnFlash.addEventListener('click', async () => {
 // Odczyt całej pamięci Flash z układu i zapis do pliku .hex
 btnReadFlash.addEventListener('click', async () => {
   setBusyState(true);
-  setProgress(0, 'Odczyt Flash...');
+  setProgress(0, 'Sprawdzanie sygnatury MCU...');
 
   try {
+    log('Wchodzenie w tryb programowania ISP...');
+    await enterProgMode();
+
+    await checkAndSelectMcuBySignature();
+
     const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
     const totalFlashSize = parseInt(selectedOpt.dataset.flashSize, 10);
     const chunkSize = 256; // Odczyt w blokach po 256 bajtów (128 słów)
     const fullBuffer = new Uint8Array(totalFlashSize);
 
+    setProgress(0, 'Odczyt Flash...');
     log(`Odczytywanie pamięci Flash (${totalFlashSize} B)...`);
-    await enterProgMode();
 
     for (let byteAddr = 0; byteAddr < totalFlashSize; byteAddr += chunkSize) {
       const len = Math.min(chunkSize, totalFlashSize - byteAddr);
@@ -1802,16 +1814,21 @@ btnWriteEeprom.addEventListener('click', async () => {
 // Odczyt całej pamięci EEPROM z układu i zapis do pliku .hex
 btnReadEeprom.addEventListener('click', async () => {
   setBusyState(true);
-  setProgress(0, 'Odczyt EEPROM...');
+  setProgress(0, 'Sprawdzanie sygnatury MCU...');
 
   try {
+    log('Wchodzenie w tryb programowania ISP...');
+    await enterProgMode();
+
+    await checkAndSelectMcuBySignature();
+
     const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
     const totalEepSize = parseInt(selectedOpt.dataset.eepSize, 10);
     const chunkSize = 64; // Odczyt w blokach po 64 bajty
     const fullBuffer = new Uint8Array(totalEepSize);
 
+    setProgress(0, 'Odczyt EEPROM...');
     log(`Odczytywanie pamięci EEPROM (${totalEepSize} B)...`);
-    await enterProgMode();
 
     for (let addr = 0; addr < totalEepSize; addr += chunkSize) {
       const len = Math.min(chunkSize, totalEepSize - addr);
