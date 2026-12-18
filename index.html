@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>WebUSB AVRISP mkII Programmer v0.0.8</title>
+  <title>WebUSB AVRISP mkII Programmer v0.0.9</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -35,11 +35,73 @@
       border: 1px solid #333;
       margin-bottom: 1rem;
     }
+    details.card {
+      padding: 1rem 1.5rem;
+    }
+    details.card > summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 15px;
+      color: #e0e0e0;
+      user-select: none;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    details.card > summary::-webkit-details-marker {
+      display: none;
+    }
+    details.card > summary::before {
+      content: '▶';
+      font-size: 11px;
+      color: #38bdf8;
+      transition: transform 0.15s;
+    }
+    details.card[open] > summary::before {
+      transform: rotate(90deg);
+    }
+    details.card > .details-body {
+      margin-top: 1.1rem;
+      padding-top: 1rem;
+      border-top: 1px solid #333;
+    }
     .row {
       display: flex;
       gap: 10px;
       flex-wrap: wrap;
       align-items: center;
+    }
+    .fuse-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .fuse-field label {
+      font-size: 12px;
+      color: #aaa;
+      margin-bottom: 4px;
+    }
+    .fuse-field input[type="text"] {
+      width: 100%;
+      background: #252526;
+      color: #fde68a;
+      border: 1px solid #444;
+      padding: 8px 10px;
+      border-radius: 5px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 14px;
+      text-transform: uppercase;
+    }
+    .fuse-field input[type="text"]:disabled {
+      color: #666;
+      background: #1a1a1a;
+    }
+    .section-divider {
+      border: 0;
+      border-top: 1px solid #333;
+      margin: 1rem 0;
     }
     button {
       background: #0078d4;
@@ -133,6 +195,11 @@
     #browserWarning strong { color: #f87171; font-size: 15px; }
     #browserWarning p { margin: 8px 0 0 0; font-size: 14px; line-height: 1.45; }
     #browserWarning code { background: #260b10; padding: 2px 5px; border-radius: 4px; color: #fca5a5; }
+    .hint {
+      font-size: 12px;
+      color: #9ca3af;
+      margin: 8px 0 0 0;
+    }
     #log {
       background: #0a0a0a;
       color: #00ff66;
@@ -172,7 +239,7 @@
 <body>
 
   <div class="row" style="margin-bottom: 1rem;">
-    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.8</span></h2>
+    <h2 style="margin: 0;">Programator AVRISP mkII (WebUSB) <span id="appVersionBadge" class="version-tag">v0.0.9</span></h2>
     <span id="statusBadge" class="status-badge">Rozłączony</span>
   </div>
 
@@ -202,17 +269,17 @@
       <button id="btnSig" class="secondary" disabled>Odczytaj sygnaturę MCU</button>
       <button id="btnErase" class="danger" disabled>Chip Erase</button>
       <select id="mcuSelect" title="Wybierz mikrokontroler">
-        <option value="128" data-sig="1E 95 0F" data-flash-size="32768"  data-eep-page="4" data-eep-size="1024">ATmega328P (Flash: 32KB, EEP: 1KB)</option>
-        <option value="128" data-sig="1E 95 14" data-flash-size="32768"  data-eep-page="4" data-eep-size="1024">ATmega328 (Flash: 32KB, EEP: 1KB)</option>
-        <option value="128" data-sig="1E 94 06" data-flash-size="16384"  data-eep-page="4" data-eep-size="512">ATmega168P (Flash: 16KB, EEP: 512B)</option>
-        <option value="128" data-sig="1E 94 0B" data-flash-size="16384"  data-eep-page="4" data-eep-size="512">ATmega168PA (Flash: 16KB, EEP: 512B)</option>
-        <option value="64"  data-sig="1E 93 07" data-flash-size="8192"   data-eep-page="4" data-eep-size="512">ATmega8 / ATmega8A (Flash: 8KB, EEP: 512B)</option>
-        <option value="128" data-sig="1E 95 02" data-flash-size="32768"  data-eep-page="4" data-eep-size="1024">ATmega32 / ATmega32A (Flash: 32KB, EEP: 1KB)</option>
-        <option value="128" data-sig="1E 94 03" data-flash-size="16384"  data-eep-page="4" data-eep-size="512">ATmega16 / ATmega16A (Flash: 16KB, EEP: 512B)</option>
-        <option value="256" data-sig="1E 98 01" data-flash-size="262144" data-eep-page="8" data-eep-size="4096">ATmega2560 (Flash: 256KB, EEP: 4KB)</option>
-        <option value="64"  data-sig="1E 93 0B" data-flash-size="8192"   data-eep-page="8" data-eep-size="512">ATtiny85 (Flash: 8KB, EEP: 512B)</option>
-        <option value="64"  data-sig="1E 92 06" data-flash-size="4096"   data-eep-page="4" data-eep-size="256">ATtiny45 (Flash: 4KB, EEP: 256B)</option>
-        <option value="32"  data-sig="1E 91 0A" data-flash-size="2048"   data-eep-page="4" data-eep-size="128">ATtiny2313 (Flash: 2KB, EEP: 128B)</option>
+        <option value="128" data-sig="1E 95 0F" data-flash-size="32768"  data-eep-page="4" data-eep-size="1024" data-has-efuse="true">ATmega328P (Flash: 32KB, EEP: 1KB)</option>
+        <option value="128" data-sig="1E 95 14" data-flash-size="32768"  data-eep-page="4" data-eep-size="1024" data-has-efuse="true">ATmega328 (Flash: 32KB, EEP: 1KB)</option>
+        <option value="128" data-sig="1E 94 06" data-flash-size="16384"  data-eep-page="4" data-eep-size="512"  data-has-efuse="true">ATmega168P (Flash: 16KB, EEP: 512B)</option>
+        <option value="128" data-sig="1E 94 0B" data-flash-size="16384"  data-eep-page="4" data-eep-size="512"  data-has-efuse="true">ATmega168PA (Flash: 16KB, EEP: 512B)</option>
+        <option value="64"  data-sig="1E 93 07" data-flash-size="8192"   data-eep-page="4" data-eep-size="512"  data-has-efuse="false">ATmega8 / ATmega8A (Flash: 8KB, EEP: 512B)</option>
+        <option value="128" data-sig="1E 95 02" data-flash-size="32768"  data-eep-page="4" data-eep-size="1024" data-has-efuse="false">ATmega32 / ATmega32A (Flash: 32KB, EEP: 1KB)</option>
+        <option value="128" data-sig="1E 94 03" data-flash-size="16384"  data-eep-page="4" data-eep-size="512"  data-has-efuse="false">ATmega16 / ATmega16A (Flash: 16KB, EEP: 512B)</option>
+        <option value="256" data-sig="1E 98 01" data-flash-size="262144" data-eep-page="8" data-eep-size="4096" data-has-efuse="true">ATmega2560 (Flash: 256KB, EEP: 4KB)</option>
+        <option value="64"  data-sig="1E 93 0B" data-flash-size="8192"   data-eep-page="8" data-eep-size="512"  data-has-efuse="true">ATtiny85 (Flash: 8KB, EEP: 512B)</option>
+        <option value="64"  data-sig="1E 92 06" data-flash-size="4096"   data-eep-page="4" data-eep-size="256"  data-has-efuse="true">ATtiny45 (Flash: 4KB, EEP: 256B)</option>
+        <option value="32"  data-sig="1E 91 0A" data-flash-size="2048"   data-eep-page="4" data-eep-size="128"  data-has-efuse="true">ATtiny2313 (Flash: 2KB, EEP: 128B)</option>
       </select>
     </div>
   </div>
@@ -242,12 +309,65 @@
     </div>
   </div>
 
+  <!-- Ukrywana sekcja zaawansowana: Fuse Bity, Lock Bity i zegar ISP -->
+  <details class="card" id="advancedPanel">
+    <summary>Zaawansowane: Fuse Bity, Lock Bity i zegar ISP</summary>
+    <div class="details-body">
+      <div class="row" style="margin-bottom: 1rem;">
+        <label for="ispClockSelect" style="margin: 0; color: #ddd;">Zegar ISP (SCK):</label>
+        <select id="ispClockSelect" title="Częstotliwość zegara ISP">
+          <option value="0x0E">~31 kHz (bardzo wolny / awaryjny)</option>
+          <option value="0x0A">~62.5 kHz</option>
+          <option value="0x06" selected>~125 kHz (bezpieczny dla 1 MHz)</option>
+          <option value="0x05">~250 kHz</option>
+          <option value="0x04">~500 kHz</option>
+          <option value="0x03">~1 MHz</option>
+          <option value="0x02">~2 MHz</option>
+          <option value="0x01">~4 MHz</option>
+        </select>
+        <button id="btnSetIspClock" class="secondary" disabled>Ustaw zegar ISP</button>
+      </div>
+
+      <hr class="section-divider">
+
+      <div class="fuse-grid">
+        <div class="fuse-field">
+          <label for="fuseLow">Low Fuse (HEX)</label>
+          <input type="text" id="fuseLow" maxlength="2" placeholder="np. FF">
+        </div>
+        <div class="fuse-field">
+          <label for="fuseHigh">High Fuse (HEX)</label>
+          <input type="text" id="fuseHigh" maxlength="2" placeholder="np. D9">
+        </div>
+        <div class="fuse-field">
+          <label for="fuseExt">Extended Fuse (HEX)</label>
+          <input type="text" id="fuseExt" maxlength="2" placeholder="np. 05">
+        </div>
+        <div class="fuse-field">
+          <label for="lockBits">Lock Bits (HEX)</label>
+          <input type="text" id="lockBits" maxlength="2" placeholder="np. FF">
+        </div>
+      </div>
+
+      <div class="row">
+        <button id="btnReadFuses" class="secondary" disabled>Odczytaj fusy</button>
+        <button id="btnWriteFuses" class="danger" disabled>Zapisz fusy</button>
+        <button id="btnExportFuses" class="secondary">Zapisz konfigurację (.json)</button>
+        <button id="btnImportFuses" class="secondary">Wczytaj (.json)</button>
+        <input type="file" id="fuseConfigFile" accept=".json" style="display: none;">
+      </div>
+      <p class="hint">
+        Uwaga: błędne ustawienie Fuse Bitów (np. wyłączenie <code>RSTDISBL</code>, <code>SPIEN</code> lub nieprawidłowe źródło zegara) może zablokować możliwość dalszego programowania przez ISP.
+      </p>
+    </div>
+  </details>
+
   <!-- Konsola logów -->
   <div id="log"></div>
 
 <script>
 // Wersja aplikacji (zmiana tej wartości wymusza automatyczne przeładowanie strony)
-const APP_VERSION = '0.0.8';
+const APP_VERSION = '0.0.9';
 
 // Identyfikatory USB dla AVRISP mkII
 const AVRISP_VID = 0x03eb;
@@ -266,6 +386,10 @@ const CMD_PROGRAM_FLASH_ISP   = 0x13;
 const CMD_READ_FLASH_ISP      = 0x14;
 const CMD_PROGRAM_EEPROM_ISP  = 0x15;
 const CMD_READ_EEPROM_ISP     = 0x16;
+const CMD_PROGRAM_FUSE_ISP    = 0x17;
+const CMD_READ_FUSE_ISP       = 0x18;
+const CMD_PROGRAM_LOCK_ISP    = 0x19;
+const CMD_READ_LOCK_ISP       = 0x1A;
 const CMD_READ_SIGNATURE_ISP  = 0x1B;
 const PARAM_SCK_DURATION      = 0x98;
 
@@ -311,10 +435,30 @@ const progressBar = document.getElementById('progressBar');
 const browserWarning = document.getElementById('browserWarning');
 const browserWarningText = document.getElementById('browserWarningText');
 
+// Elementy sekcji zaawansowanej (ISP + Fuse Bity)
+const ispClockSelect = document.getElementById('ispClockSelect');
+const btnSetIspClock = document.getElementById('btnSetIspClock');
+const fuseLowInput = document.getElementById('fuseLow');
+const fuseHighInput = document.getElementById('fuseHigh');
+const fuseExtInput = document.getElementById('fuseExt');
+const lockBitsInput = document.getElementById('lockBits');
+const btnReadFuses = document.getElementById('btnReadFuses');
+const btnWriteFuses = document.getElementById('btnWriteFuses');
+const btnExportFuses = document.getElementById('btnExportFuses');
+const btnImportFuses = document.getElementById('btnImportFuses');
+const fuseConfigFile = document.getElementById('fuseConfigFile');
+
 function log(msg) {
   const time = new Date().toLocaleTimeString();
   logEl.textContent += `[${time}] ${msg}\n`;
   logEl.scrollTop = logEl.scrollHeight;
+}
+
+// Bezpieczna nazwa MCU do nazw plików kopii zapasowych
+function getSelectedMcuFileLabel() {
+  const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
+  const baseName = selectedOpt.text.split(' (')[0].trim();
+  return baseName.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
 }
 
 // Mechanizm kontroli wersji i automatycznego przeładowania po aktualizacji pliku
@@ -378,6 +522,17 @@ function resetProgress() {
   progressStatus.style.display = 'none';
 }
 
+function updateFuseInputsAvailability() {
+  const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
+  const hasEfuse = selectedOpt.dataset.hasEfuse !== 'false';
+  fuseExtInput.disabled = !hasEfuse;
+  if (!hasEfuse) {
+    fuseExtInput.placeholder = 'brak';
+  } else {
+    fuseExtInput.placeholder = 'np. 05';
+  }
+}
+
 function setConnectedState(connected) {
   if (connected) {
     statusBadge.textContent = 'Połączono';
@@ -388,6 +543,9 @@ function setConnectedState(connected) {
     btnReadFlash.disabled = false;
     eepInput.disabled = false;
     btnReadEeprom.disabled = false;
+    btnSetIspClock.disabled = false;
+    btnReadFuses.disabled = false;
+    btnWriteFuses.disabled = false;
     if (rawHexText) btnFlash.disabled = false;
     if (rawEepText) btnWriteEeprom.disabled = false;
   } else {
@@ -401,6 +559,9 @@ function setConnectedState(connected) {
     eepInput.disabled = true;
     btnWriteEeprom.disabled = true;
     btnReadEeprom.disabled = true;
+    btnSetIspClock.disabled = true;
+    btnReadFuses.disabled = true;
+    btnWriteFuses.disabled = true;
   }
 }
 
@@ -412,6 +573,9 @@ function setBusyState(busy) {
   btnReadFlash.disabled = busy || !isConnected;
   btnWriteEeprom.disabled = busy || !isConnected || !rawEepText;
   btnReadEeprom.disabled = busy || !isConnected;
+  btnSetIspClock.disabled = busy || !isConnected;
+  btnReadFuses.disabled = busy || !isConnected;
+  btnWriteFuses.disabled = busy || !isConnected;
 }
 
 // Wysyłanie i odbieranie pakietów STK500v2 przez USB Bulk
@@ -422,6 +586,17 @@ async function sendCommand(cmdBytes) {
   const res = await device.transferIn(EP_IN, 512);
   if (res.status !== 'ok') throw new Error(`Błąd transferu USB IN (${res.status})`);
   return new Uint8Array(res.data.buffer);
+}
+
+// Pomocnicza funkcja ustawiania zegara ISP
+async function applyIspClock() {
+  const sckVal = parseInt(ispClockSelect.value, 16);
+  const resp = await sendCommand([CMD_SET_PARAMETER, PARAM_SCK_DURATION, sckVal]);
+  if (resp[1] !== 0x00) {
+    throw new Error(`Błąd ustawiania zegara ISP (status: 0x${resp[1].toString(16)})`);
+  }
+  const label = ispClockSelect.options[ispClockSelect.selectedIndex].text;
+  log(`Ustawiono zegar ISP: ${label} (PARAM_SCK_DURATION=0x${sckVal.toString(16).padStart(2, '0').toUpperCase()})`);
 }
 
 // Pomocnicza funkcja ustawiania adresu z weryfikacją odpowiedzi
@@ -440,6 +615,7 @@ async function loadAddress(address, contextLabel) {
 
 // Walidacja wcześniej wczytanych plików po zmianie wybranego MCU
 function validateLoadedBuffersForSelectedMcu() {
+  updateFuseInputsAvailability();
   const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
   const isConnected = device && device.opened;
 
@@ -496,8 +672,7 @@ async function initProgrammer(usbDevice) {
   if (resp[0] === CMD_SIGN_ON && resp[1] === 0x00) {
     const name = new TextDecoder().decode(resp.slice(3, 3 + resp[2]));
     log(`Połączono pomyślnie! Programator: ${name}`);
-    // Bezpieczna częstotliwość zegara ISP (~125 kHz) dla układów z fabrycznym 1 MHz
-    await sendCommand([CMD_SET_PARAMETER, PARAM_SCK_DURATION, 0x06]);
+    await applyIspClock();
     setConnectedState(true);
     validateLoadedBuffersForSelectedMcu();
     zadigHelp.style.display = 'none';
@@ -509,6 +684,7 @@ async function initProgrammer(usbDevice) {
 // Start aplikacji
 window.addEventListener('DOMContentLoaded', async () => {
   if (!initVersionManager()) return;
+  updateFuseInputsAvailability();
 
   log(`Programator AVRISP mkII v${APP_VERSION} gotowy. Kliknij „1. Połącz z AVRISP mkII”...`);
 
@@ -584,6 +760,18 @@ btnConnect.addEventListener('click', async () => {
   }
 });
 
+// Ręczne ustawienie zegara ISP
+btnSetIspClock.addEventListener('click', async () => {
+  setBusyState(true);
+  try {
+    await applyIspClock();
+  } catch (err) {
+    log(`BŁĄD ZEGARA ISP: ${err.message}`);
+  } finally {
+    setBusyState(false);
+  }
+});
+
 // Wejście / wyjście z trybu programowania ISP
 async function enterProgMode() {
   const cmd = [
@@ -645,6 +833,207 @@ async function checkAndSelectMcuBySignature() {
 
   return { hexSig, mcuName, matchedIdx };
 }
+
+// Funkcje pomocnicze do Fuse Bitów i Lock Bitów
+async function readFuseByte(cmdByte1, cmdByte2, label) {
+  const resp = await sendCommand([CMD_READ_FUSE_ISP, 4, cmdByte1, cmdByte2, 0x00, 0x00]);
+  if (resp[1] !== 0x00) {
+    throw new Error(`Błąd odczytu ${label} (status: 0x${resp[1].toString(16)})`);
+  }
+  return resp[2];
+}
+
+async function readLockByte() {
+  const resp = await sendCommand([CMD_READ_LOCK_ISP, 4, 0x58, 0x00, 0x00, 0x00]);
+  if (resp[1] !== 0x00) {
+    throw new Error(`Błąd odczytu Lock Bits (status: 0x${resp[1].toString(16)})`);
+  }
+  return resp[2];
+}
+
+async function writeFuseByte(cmdByte2, value, label) {
+  const resp = await sendCommand([CMD_PROGRAM_FUSE_ISP, 0xAC, cmdByte2, 0x00, value & 0xFF]);
+  if (resp[1] !== 0x00) {
+    throw new Error(`Błąd zapisu ${label} (status: 0x${resp[1].toString(16)})`);
+  }
+  await sleep(15);
+}
+
+function parseHexByteInput(inputEl, label) {
+  const raw = inputEl.value.trim().toUpperCase();
+  if (!/^[0-9A-F]{1,2}$/.test(raw)) {
+    throw new Error(`Nieprawidłowa wartość HEX dla ${label}: "${raw}" (oczekiwano 00–FF).`);
+  }
+  return parseInt(raw, 16);
+}
+
+function toHex2(val) {
+  return (val & 0xFF).toString(16).padStart(2, '0').toUpperCase();
+}
+
+// Odczyt Fuse Bitów i Lock Bitów
+btnReadFuses.addEventListener('click', async () => {
+  setBusyState(true);
+  setProgress(0, 'Odczyt Fuse Bitów...');
+
+  try {
+    await enterProgMode();
+    await checkAndSelectMcuBySignature();
+
+    const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
+    const hasEfuse = selectedOpt.dataset.hasEfuse !== 'false';
+
+    const low = await readFuseByte(0x50, 0x00, 'Low Fuse');
+    const high = await readFuseByte(0x58, 0x08, 'High Fuse');
+    const ext = hasEfuse ? await readFuseByte(0x50, 0x08, 'Extended Fuse') : null;
+    const lock = await readLockByte();
+
+    fuseLowInput.value = toHex2(low);
+    fuseHighInput.value = toHex2(high);
+    fuseExtInput.value = ext !== null ? toHex2(ext) : '';
+    lockBitsInput.value = toHex2(lock);
+
+    const extMsg = ext !== null ? `, Extended: 0x${toHex2(ext)}` : ', Extended: brak';
+    log(`Odczytano fusy -> Low: 0x${toHex2(low)}, High: 0x${toHex2(high)}${extMsg}, Lock: 0x${toHex2(lock)}`);
+    setProgress(100, 'Gotowe — odczytano Fuse Bity.');
+  } catch (err) {
+    log(`BŁĄD ODCZYTU FUSÓW: ${err.message}`);
+    setProgress(0, 'Błąd odczytu Fuse Bitów.');
+  } finally {
+    await leaveProgMode().catch(() => {});
+    setBusyState(false);
+  }
+});
+
+// Zapis Fuse Bitów (z potwierdzeniem i weryfikacją po zapisie)
+btnWriteFuses.addEventListener('click', async () => {
+  setBusyState(true);
+  setProgress(0, 'Sprawdzanie wartości Fuse Bitów...');
+
+  try {
+    const selectedOptBefore = mcuSelect.options[mcuSelect.selectedIndex];
+    const hasEfuseBefore = selectedOptBefore.dataset.hasEfuse !== 'false';
+
+    const lowVal = parseHexByteInput(fuseLowInput, 'Low Fuse');
+    const highVal = parseHexByteInput(fuseHighInput, 'High Fuse');
+    const extVal = (hasEfuseBefore && fuseExtInput.value.trim() !== '')
+      ? parseHexByteInput(fuseExtInput, 'Extended Fuse')
+      : null;
+
+    const summary =
+      `Czy na pewno chcesz zapisać następujące Fuse Bity?\n\n` +
+      `Low Fuse: 0x${toHex2(lowVal)}\n` +
+      `High Fuse: 0x${toHex2(highVal)}\n` +
+      (extVal !== null ? `Extended Fuse: 0x${toHex2(extVal)}\n` : `Extended Fuse: (pominięty)\n`) +
+      `\nNieprawidłowe fusy mogą zablokować programowanie przez ISP.`;
+
+    if (!window.confirm(summary)) {
+      log('Anulowano zapis Fuse Bitów.');
+      resetProgress();
+      return;
+    }
+
+    await enterProgMode();
+    await checkAndSelectMcuBySignature();
+
+    const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
+    const hasEfuse = selectedOpt.dataset.hasEfuse !== 'false';
+
+    setProgress(35, 'Zapis Fuse Bitów...');
+    await writeFuseByte(0xA0, lowVal, 'Low Fuse');
+    await writeFuseByte(0xA8, highVal, 'High Fuse');
+    if (hasEfuse && extVal !== null) {
+      await writeFuseByte(0xA4, extVal, 'Extended Fuse');
+    }
+
+    setProgress(75, 'Weryfikacja Fuse Bitów...');
+    const checkLow = await readFuseByte(0x50, 0x00, 'Low Fuse');
+    const checkHigh = await readFuseByte(0x58, 0x08, 'High Fuse');
+    const checkExt = (hasEfuse && extVal !== null) ? await readFuseByte(0x50, 0x08, 'Extended Fuse') : null;
+
+    if (checkLow !== lowVal) {
+      throw new Error(`Weryfikacja Low Fuse nie powiodła się (oczekiwano 0x${toHex2(lowVal)}, odczytano 0x${toHex2(checkLow)})`);
+    }
+    if (checkHigh !== highVal) {
+      throw new Error(`Weryfikacja High Fuse nie powiodła się (oczekiwano 0x${toHex2(highVal)}, odczytano 0x${toHex2(checkHigh)})`);
+    }
+    if (checkExt !== null && checkExt !== extVal) {
+      log(`UWAGA: Extended Fuse po zapisie to 0x${toHex2(checkExt)} (zapisano 0x${toHex2(extVal)} — nieużywane bity mogły się zamaskować).`);
+    }
+
+    const extMsg = checkExt !== null ? `, Extended: 0x${toHex2(checkExt)}` : '';
+    log(`SUKCES! Zapisano i zweryfikowano fusy -> Low: 0x${toHex2(checkLow)}, High: 0x${toHex2(checkHigh)}${extMsg}`);
+    setProgress(100, 'Gotowe — Fuse Bity zapisane.');
+  } catch (err) {
+    log(`BŁĄD ZAPISU FUSÓW: ${err.message}`);
+    setProgress(0, 'Błąd zapisu Fuse Bitów.');
+  } finally {
+    await leaveProgMode().catch(() => {});
+    setBusyState(false);
+  }
+});
+
+// Eksport konfiguracji fusów do pliku JSON
+btnExportFuses.addEventListener('click', () => {
+  try {
+    const selectedOpt = mcuSelect.options[mcuSelect.selectedIndex];
+    const mcuLabel = getSelectedMcuFileLabel();
+    const config = {
+      appVersion: APP_VERSION,
+      timestamp: new Date().toISOString(),
+      mcu: selectedOpt.text.split(' (')[0].trim(),
+      signature: selectedOpt.dataset.sig || '',
+      ispSckDuration: ispClockSelect.value,
+      fuses: {
+        low: fuseLowInput.value.trim().toUpperCase() || null,
+        high: fuseHighInput.value.trim().toUpperCase() || null,
+        extended: fuseExtInput.disabled ? null : (fuseExtInput.value.trim().toUpperCase() || null),
+        lock: lockBitsInput.value.trim().toUpperCase() || null
+      }
+    };
+    const jsonText = JSON.stringify(config, null, 2);
+    downloadFile(jsonText, `fuses_backup_${mcuLabel}`, 'json', 'application/json');
+    log(`Zapisano konfigurację fusów dla ${config.mcu} do pliku .json.`);
+  } catch (err) {
+    log(`BŁĄD EKSPORTU FUSÓW: ${err.message}`);
+  }
+});
+
+// Import konfiguracji fusów z pliku JSON
+btnImportFuses.addEventListener('click', () => {
+  fuseConfigFile.value = '';
+  fuseConfigFile.click();
+});
+
+fuseConfigFile.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!data || !data.fuses) {
+      throw new Error('Nieprawidłowy format pliku konfiguracji fusów.');
+    }
+    if (data.signature) {
+      for (let idx = 0; idx < mcuSelect.options.length; idx++) {
+        if (mcuSelect.options[idx].dataset.sig === data.signature) {
+          mcuSelect.selectedIndex = idx;
+          validateLoadedBuffersForSelectedMcu();
+          break;
+        }
+      }
+    }
+    if (data.ispSckDuration && Array.from(ispClockSelect.options).some(o => o.value === data.ispSckDuration)) {
+      ispClockSelect.value = data.ispSckDuration;
+    }
+    if (data.fuses.low) fuseLowInput.value = data.fuses.low.toUpperCase();
+    if (data.fuses.high) fuseHighInput.value = data.fuses.high.toUpperCase();
+    if (data.fuses.extended && !fuseExtInput.disabled) fuseExtInput.value = data.fuses.extended.toUpperCase();
+    if (data.fuses.lock) lockBitsInput.value = data.fuses.lock.toUpperCase();
+    log(`Wczytano konfigurację fusów z pliku "${file.name}" (${data.mcu || 'MCU'}).`);
+  } catch (err) {
+    log(`BŁĄD IMPORTU FUSÓW: ${err.message}`);
+  }
+});
 
 // Odczyt sygnatury mikrokontrolera
 btnSig.addEventListener('click', async () => {
@@ -808,12 +1197,12 @@ function generateIntelHex(bytes) {
   return lines.join('\r\n') + '\r\n';
 }
 
-function downloadHexFile(hexContent, prefix) {
-  const blob = new Blob([hexContent], { type: 'text/plain' });
+function downloadFile(content, prefix, ext = 'hex', mimeType = 'text/plain') {
+  const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${prefix}_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.hex`;
+  a.download = `${prefix}_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -1012,8 +1401,9 @@ btnReadFlash.addEventListener('click', async () => {
 
     await leaveProgMode();
 
+    const mcuLabel = getSelectedMcuFileLabel();
     const hexContent = generateIntelHex(fullBuffer);
-    downloadHexFile(hexContent, 'flash_backup');
+    downloadFile(hexContent, `flash_backup_${mcuLabel}`, 'hex', 'text/plain');
     setProgress(100, 'Gotowe — odczyt Flash zakończony.');
     log(`SUKCES! Odczytano ${totalFlashSize} B pamięci Flash i pobrano plik .hex.`);
   } catch (err) {
@@ -1139,8 +1529,9 @@ btnReadEeprom.addEventListener('click', async () => {
 
     await leaveProgMode();
 
+    const mcuLabel = getSelectedMcuFileLabel();
     const hexContent = generateIntelHex(fullBuffer);
-    downloadHexFile(hexContent, 'eeprom_backup');
+    downloadFile(hexContent, `eeprom_backup_${mcuLabel}`, 'hex', 'text/plain');
     setProgress(100, 'Gotowe — odczyt EEPROM zakończony.');
     log(`SUKCES! Odczytano ${totalEepSize} B pamięci EEPROM i pobrano plik .hex.`);
   } catch (err) {
